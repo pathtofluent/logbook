@@ -1,17 +1,57 @@
 """Tests for Logbook's rules. Run: python3 tests/test_logbook.py"""
-import datetime, json, os, sys, tempfile
+import datetime, json, os, subprocess, sys, tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import logbook as lb
 
 D = datetime.date
 TODAY = D(2026, 11, 26)          # a Thursday
-E = lambda title="Pimsleur Spanish L1 Lesson 5", kind="course", minutes=30, date=None, **kw: dict(
-    title=title, type=kind, minutes=minutes, date=date or TODAY.isoformat(), **kw)
+LANGS = [{"code": "es", "name": "Spanish"}, {"code": "fr", "name": "French"}]
 
 
-def settings(folder):
-    return {"folder": folder, "languages": [{"code": "es", "name": "Spanish"}, {"code": "fr", "name": "French"}],
-            "week_start": 0}
+def settings(folder, **kw):
+    return dict({"folder": folder, "languages": [dict(l) for l in LANGS], "current": "", "week_start": 0,
+                 "lookups": True, "tmdb_key": "", "stats_folder": ""}, **kw)
+
+
+def do(s, fn, today=TODAY, lang="es"):
+    return lb.change(s, lang, today, fn)
+
+
+def st(s, today=TODAY, lang="es"):
+    return lb.state(s, lang, today)
+
+
+def add(s, title="Pimsleur French 1", kind="course", count=30, lang="es", **kw):
+    """Add a show, course or book and return its id."""
+    return do(s, lambda l: lb.item_add(l, dict(title=title, type=kind, count=count, **kw)), lang=lang)["id"]
+
+
+def item(s, iid, today=TODAY, lang="es"):
+    return [i for i in st(s, today, lang)["items"] if i["id"] == iid][0]
+
+
+def part(s, iid, name, today=TODAY):
+    return [p for p in item(s, iid, today)["parts"] if p["name"] == name][0]
+
+
+def log_time(s, iid, name, minutes=30, date=None, today=TODAY, tick=False):
+    pid = part(s, iid, name, today)["id"]
+    raw = {"minutes": minutes, "date": date or today.isoformat()}
+    return do(s, lambda l: lb.part_log(l, iid, pid, raw, today, tick), today)
+
+
+def tick(s, iid, name, minutes=30, date=None, today=TODAY):
+    return log_time(s, iid, name, minutes, date, today, tick=True)
+
+
+def untick(s, iid, name):
+    pid = part(s, iid, name)["id"]
+    return do(s, lambda l: lb.part_undo(l, iid, pid))
+
+
+def quick(s, title="InnerFrench 12", kind="podcast", minutes=18, date=None, today=TODAY, again=False, lang="es", **kw):
+    raw = dict(title=title, type=kind, minutes=minutes, date=date or today.isoformat(), **kw)
+    return do(s, lambda l: lb.oneoff_add(l, raw, today, again), today, lang)
 
 
 def raises(fn, text=""):
@@ -23,567 +63,608 @@ def raises(fn, text=""):
     raise AssertionError("expected an error")
 
 
-def test_example_1_entry_saved_and_totals_rise():
+def write_stats(folder, days):
+    lb.write_json(os.path.join(folder, lb.STATS_FILE), {"app": "PathToFluent Waypoint", "format": 1, "days": days})
+
+
+def day(date, known, lang="es", **kw):
+    return dict({"date": date, "language": lang, "known_words": known, "learning_words": 5, "known_sentences": 3,
+                 "cards_studied": 40, "cards_ready": 10, "cards_waiting": 200}, **kw)
+
+
+OLD = {"app": "PathToFluent Logbook", "format": 1, "language": "es", "entries": [
+    {"date": "2026-11-26", "type": "course", "title": "Pimsleur Level 1 Lesson 4", "minutes": 30, "note": "", "link": "",
+     "id": "aaa111", "added": "2026-11-26T14:46:38"},
+    {"date": "2026-11-27", "type": "course", "title": "Pimsleur Level 1 Lesson 5", "minutes": 31, "note": "hard", "link": "",
+     "id": "aaa112", "added": "2026-11-27T09:00:00"},
+    {"date": "2026-11-27", "type": "show", "title": "Otto von Bismarck, canciller y demonio", "minutes": 86, "note": "",
+     "link": "https://www.youtube.com/watch?v=3_DJB6-vCT4", "id": "bbb111", "added": "2026-11-27T14:51:48"},
+    {"date": "2026-11-27", "type": "show", "title": "Salvador S01E01", "minutes": 62, "note": "", "link": "",
+     "id": "ccc111", "added": "2026-11-27T15:57:09"},
+    {"date": "2026-11-28", "type": "show", "title": "Salvador 1x02", "minutes": 20, "note": "", "link": "",
+     "id": "ccc112", "added": "2026-11-28T10:00:00"},
+    {"date": "2026-11-28", "type": "show", "title": "Salvador S01E02", "minutes": 40, "note": "", "link": "",
+     "id": "ccc113", "added": "2026-11-28T20:00:00"},
+    {"date": "2026-11-28", "type": "show", "title": "Blade Runner 2049", "minutes": 160, "note": "", "link": "",
+     "id": "ddd111", "added": "2026-11-28T22:00:00"},
+    {"date": "2026-11-28", "type": "conversation", "title": "italki 3", "minutes": 45, "note": "", "link": "",
+     "id": "eee111", "added": "2026-11-28T23:00:00"}],
+    "milestones": [{"id": "hours-10", "kind": "hours", "value": 10, "date": "2026-11-20", "label": "10 hours of Spanish",
+                    "recorded": "2026-11-20T10:00:00"},
+                   {"id": "finished-salvador", "kind": "finished", "type": "show", "title": "Salvador",
+                    "date": "2026-11-28", "label": "Finished Salvador", "recorded": "2026-11-28T21:00:00"},
+                   {"id": "finished-gone", "kind": "finished", "type": "show", "title": "Something else",
+                    "date": "2026-11-01", "label": "Finished Something else", "recorded": "2026-11-01T21:00:00"}]}
+
+
+# ───────────── items and their parts ─────────────
+def test_a_course_is_added_with_its_lessons():
     with tempfile.TemporaryDirectory() as d:
         s = settings(d)
-        assert lb.add_entry(s, "es", E(), TODAY)["ok"]
-        st = lb.state(s, "es", TODAY)
-        assert st["entries"][0]["title"] == "Pimsleur Spanish L1 Lesson 5"
-        assert st["entries"][0]["date"] == "2026-11-26"
-        assert st["totals"]["week"]["minutes"] == 30 and st["totals"]["all"]["minutes"] == 30
-        assert st["totals"]["all"]["by_type"] == {"course": 30}
+        it = item(s, add(s))
+        assert (it["title"], it["type"], it["done"], it["total"], it["minutes"], it["finished"], it["started"]) == (
+            "Pimsleur French 1", "course", 0, 30, 0, "", False)
+        assert [p["name"] for p in it["parts"]][:2] == ["Lesson 1", "Lesson 2"] and it["parts"][-1]["name"] == "Lesson 30"
+        assert st(s)["totals"]["all"]["minutes"] == 0
 
 
-def test_example_4_bad_durations_refused_nothing_saved():
+def test_a_show_has_episodes_and_a_book_has_chapters_unless_named():
     with tempfile.TemporaryDirectory() as d:
         s = settings(d)
-        for bad in (0, "", None, -5, 1441, "abc", 2.5, True):
-            raises(lambda: lb.add_entry(s, "es", E(minutes=bad), TODAY))
-        assert not os.path.exists(lb.log_path(d, "es"))
-        assert lb.add_entry(s, "es", E(minutes="45"), TODAY)["ok"]      # typed digits are fine
-        assert lb.add_entry(s, "es", E(title="Long day", minutes=1440), TODAY)["ok"]
+        assert item(s, add(s, "Lupin", "show", 5))["parts"][0]["name"] == "Episode 1"
+        assert item(s, add(s, "Le Petit Prince", "book", 27))["parts"][26]["name"] == "Chapter 27"
+        assert item(s, add(s, "Assimil", "course", 3, word="Day"))["parts"][2]["name"] == "Day 3"
+        i = add(s, "Call My Agent", "show", None, parts="S01E01 Cécile (52 min)\nS01E02 Line (55 min)\n\n")
+        assert [(p["name"], p["length"]) for p in item(s, i)["parts"]] == [("S01E01 Cécile (52 min)", 52), ("S01E02 Line (55 min)", 55)]
 
 
-def test_example_5_duplicate_asks_first():
+def test_item_checks():
     with tempfile.TemporaryDirectory() as d:
         s = settings(d)
-        lb.add_entry(s, "es", E(), TODAY)
-        assert lb.add_entry(s, "es", E(title="pimsleur spanish l1 lesson 5"), TODAY) == {"duplicate": True}
-        assert len(lb.load_log(d, "es")["entries"]) == 1
-        assert lb.add_entry(s, "es", E(), TODAY, again=True)["ok"]
-        assert len(lb.load_log(d, "es")["entries"]) == 2
-        assert lb.add_entry(s, "es", E(minutes=31), TODAY)["ok"]        # different duration: no question
+        add(s, "Lupin", "show", 5)
+        assert raises(lambda: add(s, "lupin", "show", 5), "already have")
+        add(s, "Lupin", "book", 5)                       # same title, another type
+        assert raises(lambda: add(s, "", "show", 5), "title")
+        assert raises(lambda: add(s, "X", "film", 5), "type")
+        assert raises(lambda: add(s, "X", "show", 0), "how many")
+        assert raises(lambda: add(s, "X", "show", 501), "how many")
+        assert raises(lambda: add(s, "X", "show", None, parts="a\nA"), "both called")
+        assert raises(lambda: add(s, "X", "show", 1, link="ftp://x"), "link")
 
 
-def test_example_10_streak():
-    days = lambda *n: [{"date": D(2026, 11, x).isoformat(), "minutes": 10, "type": "show"} for x in n]
-    assert lb.streak(days(23, 24, 25, 27), D(2026, 11, 27)) == 1        # Mon Tue Wed, skip Thu, Fri
-    assert lb.streak(days(23, 24, 25), D(2026, 11, 25)) == 3
-    assert lb.streak(days(23, 24, 25), D(2026, 11, 26)) == 3            # still alive the day after
-    assert lb.streak(days(23, 24, 25), D(2026, 11, 27)) == 0
-    assert lb.streak([], TODAY) == 0
-
-
-def test_example_11_future_date_refused_past_allowed():
-    raises(lambda: lb.clean_entry(E(date="2026-11-27"), TODAY), "future")
-    assert lb.clean_entry(E(date="2025-01-01"), TODAY)["date"] == "2025-01-01"
-    assert lb.clean_entry(dict(title="x", type="show", minutes=5), TODAY)["date"] == "2026-11-26"
-    raises(lambda: lb.clean_entry(E(date="26/11/2026"), TODAY), "date")
-
-
-def test_example_12_damaged_log_is_never_overwritten():
+def test_ticking_a_lesson_records_its_time_and_offers_the_next():
     with tempfile.TemporaryDirectory() as d:
         s = settings(d)
-        lb.add_entry(s, "es", E(), TODAY)
-        lb.add_entry(s, "es", E(title="Other"), TODAY)                  # makes a backup
-        with open(lb.log_path(d, "es"), "w") as f:
-            f.write("{ this is not json")
-        raises(lambda: lb.add_entry(s, "es", E(title="New"), TODAY), "logbook-es.json")
-        raises(lambda: lb.load_log(d, "es"), "newest backup is logbook-es-")
-        assert open(lb.log_path(d, "es")).read() == "{ this is not json"
-        st = lb.state(s, "es", TODAY)
-        assert st["error"] and st["entries"] == [] and st["totals"] is None
-        with open(lb.log_path(d, "es"), "w") as f:
-            json.dump({"entries": [{"title": "no date or minutes"}]}, f)
-        raises(lambda: lb.load_log(d, "es"), "can't be read")
+        i = add(s)
+        r = tick(s, i, "Lesson 1", 32)
+        it = item(s, i)
+        assert r["finished"] is False and (it["done"], it["minutes"], it["started"], it["usual"]) == (1, 32, True, 32)
+        assert it["next_name"] == "Lesson 2" and it["parts"][0]["done"] == TODAY.isoformat()
+        t = st(s)["totals"]
+        assert t["week"]["minutes"] == 32 and t["all"]["by_type"] == {"course": 32}
 
 
-def test_example_15_one_log_per_language():
+def test_time_can_be_logged_against_a_lesson_without_ticking_it():
     with tempfile.TemporaryDirectory() as d:
         s = settings(d)
-        lb.add_entry(s, "es", E(), TODAY)
-        lb.add_entry(s, "fr", E(title="Pimsleur French L1 Lesson 1"), TODAY)
-        assert os.path.exists(os.path.join(d, "logbook-fr.json"))
-        assert lb.state(s, "es", TODAY)["totals"]["all"]["minutes"] == 30
-        assert [e["title"] for e in lb.state(s, "fr", TODAY)["entries"]] == ["Pimsleur French L1 Lesson 1"]
-        raises(lambda: lb.lang_ok(s, "de"), "language")
+        i = add(s)
+        log_time(s, i, "Lesson 1", 20, "2026-11-24")
+        it = item(s, i)
+        p = it["parts"][0]
+        assert (it["done"], it["minutes"], it["started"], it["next_name"]) == (0, 20, True, "Lesson 1")
+        assert p["done"] == "" and p["minutes"] == 20 and len(p["sessions"]) == 1
+        tick(s, i, "Lesson 1", 15, "2026-11-26")         # Done adds the last of the time and ticks it
+        p = item(s, i)["parts"][0]
+        assert p["done"] == "2026-11-26" and p["minutes"] == 35 and [x["date"] for x in p["sessions"]] == ["2026-11-24", "2026-11-26"]
+        h = st(s)["history"]
+        assert [(x["date"], x["minutes"], x["part"], x["kind"]) for x in h] == [
+            ("2026-11-26", 15, "Lesson 1", "session"), ("2026-11-24", 20, "Lesson 1", "session")]
+        t = lb.totals(lb.rows(lb.load_log(d, "es")), D(2026, 11, 24))
+        assert t["all"]["minutes"] == 35 and t["week"]["minutes"] == 20     # each stretch counts on its own day
 
 
-def test_totals_week_month_all_and_by_type():
-    es = [dict(date="2026-11-23", type="show", minutes=52),     # Monday of this week
-          dict(date="2026-11-26", type="course", minutes=30),
-          dict(date="2026-11-22", type="show", minutes=40),     # Sunday: last week, this month
-          dict(date="2026-10-31", type="podcast", minutes=20)]  # last month
-    t = lb.totals(es, TODAY)
-    assert t["week"]["minutes"] == 82 and t["week"]["by_type"] == {"show": 52, "course": 30}
-    assert t["month"]["minutes"] == 122
-    assert t["all"]["minutes"] == 142 and t["all"]["by_type"]["podcast"] == 20
-    assert t["week_from"] == "2026-11-23" and t["entries"] == 4
-    assert lb.totals(es, TODAY, week_start=6)["week"]["minutes"] == 122    # weeks starting Sunday
-
-
-def test_entry_checks():
-    raises(lambda: lb.clean_entry(E(title="   "), TODAY), "title")
-    raises(lambda: lb.clean_entry(E(kind="film"), TODAY), "type")
-    raises(lambda: lb.clean_entry(E(link="javascript:alert(1)"), TODAY), "link")
-    e = lb.clean_entry(E(title="  El   crimen  ", note=" good ", link="https://example.com/x"), TODAY)
-    assert e["title"] == "El crimen" and e["note"] == "good" and e["link"] == "https://example.com/x"
-
-
-def test_edit_and_delete():
+def test_done_needs_minutes_unless_time_is_already_logged():
     with tempfile.TemporaryDirectory() as d:
         s = settings(d)
-        i = lb.add_entry(s, "es", E(), TODAY)["id"]
-        lb.edit_entry(s, "es", i, E(minutes=35, title="Lesson 5 again"), TODAY)
-        e = lb.load_log(d, "es")["entries"][0]
-        assert (e["minutes"], e["title"], e["id"]) == (35, "Lesson 5 again", i)
-        raises(lambda: lb.edit_entry(s, "es", i, E(minutes=0), TODAY), "between")
-        raises(lambda: lb.edit_entry(s, "es", "nope", E(), TODAY), "no longer")
-        lb.delete_entry(s, "es", i)
-        assert lb.load_log(d, "es")["entries"] == []
-        raises(lambda: lb.delete_entry(s, "es", i), "no longer")
+        i = add(s)
+        assert raises(lambda: tick(s, i, "Lesson 1", ""), "minutes")
+        assert raises(lambda: tick(s, i, "Lesson 1", 0), "between 1 and")
+        assert raises(lambda: log_time(s, i, "Lesson 1", ""), "minutes")
+        assert raises(lambda: log_time(s, i, "Lesson 1", 1441), "between 1 and")
+        assert raises(lambda: tick(s, i, "Lesson 1", 30, "2026-11-27"), "future")
+        assert raises(lambda: tick(s, i, "Lesson 1", 30, "nonsense"), "valid")
+        assert item(s, i)["started"] is False and not os.path.exists(lb.log_path(d, "es")) or item(s, i)["minutes"] == 0
+        log_time(s, i, "Lesson 1", 20)
+        tick(s, i, "Lesson 1", "")                       # nothing more to add: just tick it
+        p = item(s, i)["parts"][0]
+        assert p["done"] == TODAY.isoformat() and p["minutes"] == 20 and len(p["sessions"]) == 1
+
+
+def test_unticking_keeps_the_time_and_time_is_removed_one_stretch_at_a_time():
+    with tempfile.TemporaryDirectory() as d:
+        s = settings(d)
+        i = add(s)
+        log_time(s, i, "Lesson 1", 20, "2026-11-25")
+        tick(s, i, "Lesson 1", 10)
+        untick(s, i, "Lesson 1")
+        p = part(s, i, "Lesson 1")
+        assert p["done"] == "" and p["minutes"] == 30
+        first = p["sessions"][0]
+        do(s, lambda l: lb.session_edit(l, i, p["id"], first["id"], {"minutes": "25", "date": "2026-11-24"}, TODAY))
+        p = part(s, i, "Lesson 1")
+        assert (p["sessions"][0]["minutes"], p["sessions"][0]["date"], p["minutes"]) == (25, "2026-11-24", 35)
+        assert raises(lambda: do(s, lambda l: lb.session_edit(l, i, p["id"], first["id"], {"minutes": 0}, TODAY)), "between")
+        do(s, lambda l: lb.session_delete(l, i, p["id"], first["id"]))
+        assert part(s, i, "Lesson 1")["minutes"] == 10 and st(s)["totals"]["all"]["minutes"] == 10
+        assert raises(lambda: do(s, lambda l: lb.session_delete(l, i, p["id"], first["id"])), "no longer exists")
+
+
+def test_time_can_be_added_to_a_ticked_part():
+    with tempfile.TemporaryDirectory() as d:
+        s = settings(d)
+        i = add(s)
+        tick(s, i, "Lesson 1", 30, "2026-11-25")
+        log_time(s, i, "Lesson 1", 12)                   # went over it again
+        p = part(s, i, "Lesson 1")
+        assert p["done"] == "2026-11-25" and p["minutes"] == 42
+
+
+def test_parts_tick_in_any_order_and_the_last_one_finishes_the_item():
+    with tempfile.TemporaryDirectory() as d:
+        s = settings(d)
+        i = add(s, "Lupin", "show", 3)
+        tick(s, i, "Episode 3", 50, "2026-11-20")
+        assert item(s, i)["next_name"] == "Episode 1"
+        tick(s, i, "Episode 1", 50, "2026-11-24")
+        r = tick(s, i, "Episode 2", 50, "2026-11-22")
+        it = item(s, i)
+        assert r["finished"] and it["finished"] == "2026-11-24"          # dated the day of its latest part
+        ms = [m for m in st(s)["milestones"] if m["kind"] == "finished"]
+        assert len(ms) == 1 and ms[0]["label"] == "Finished Lupin" and ms[0]["date"] == "2026-11-24"
+        untick(s, i, "Episode 2")                        # reopens it and removes the milestone
+        assert item(s, i)["finished"] == "" and not [m for m in st(s)["milestones"] if m["kind"] == "finished"]
+        assert item(s, i)["minutes"] == 150
+
+
+def test_finish_by_hand_reopen_and_delete():
+    with tempfile.TemporaryDirectory() as d:
+        s = settings(d)
+        i = add(s, "Lupin", "show", 3)
+        tick(s, i, "Episode 1", 50)
+        do(s, lambda l: lb.item_finish(l, i, TODAY))
+        assert item(s, i)["finished"] == TODAY.isoformat()
+        log_time(s, i, "Episode 2", 10)                  # going back to it does not reopen it
+        assert item(s, i)["finished"]
+        mid = [m["id"] for m in st(s)["milestones"] if m["kind"] == "finished"][0]
+        do(s, lambda l: lb.milestone_remove(l, mid))
+        assert item(s, i)["finished"] == ""
+        assert raises(lambda: do(s, lambda l: lb.item_delete(l, i)), "time logged")
+        do(s, lambda l: lb.item_delete(l, i, True))
+        assert st(s)["items"] == [] and st(s)["totals"]["all"]["minutes"] == 0
+        add(s, "Lupin", "show", 3)                       # the title is free again
+
+
+def test_editing_the_parts_still_to_do():
+    with tempfile.TemporaryDirectory() as d:
+        s = settings(d)
+        i = add(s, "Lupin", "show", 3)
+        tick(s, i, "Episode 1", 50)
+        log_time(s, i, "Episode 2", 10)
+        edit = lambda todo, **kw: do(s, lambda l: lb.item_edit(l, i, dict({"title": "Lupin", "type": "show", "todo": todo}, **kw)))
+        edit("Ep two\nEp three")                         # same number of lines: renamed in place
+        assert [p["name"] for p in item(s, i)["parts"]] == ["Episode 1", "Ep two", "Ep three"]
+        assert part(s, i, "Ep two")["minutes"] == 10
+        assert raises(lambda: edit("Ep three"), "time logged against it")   # would drop a part that holds time
+        assert raises(lambda: edit("episode 1\nEp two\nEp three\nEp 4"), "already ticked")
+        edit("Ep two\nEp three\nEp four\nEp five")
+        assert item(s, i)["total"] == 5
+        edit("Ep two", title="Lupin (Netflix)")
+        it = item(s, i)
+        assert it["title"] == "Lupin (Netflix)" and [p["name"] for p in it["parts"]] == ["Episode 1", "Ep two"]
+        tick(s, i, "Ep two", "")
+        assert item(s, i)["finished"]
+        edit("S02E01")                                   # more to do: open again
+        assert item(s, i)["finished"] == "" and item(s, i)["total"] == 3
+
+
+def test_changing_a_title_does_not_finish_an_item_whose_parts_are_all_ticked():
+    with tempfile.TemporaryDirectory() as d:
+        s = settings(d)
+        lb.write_json(lb.log_path(d, "es"), OLD)
+        i = [x for x in st(s)["items"] if x["title"] == "Pimsleur Level 1"][0]["id"]
+        do(s, lambda l: lb.item_edit(l, i, {"title": "Pimsleur Spanish 1", "type": "course"}))
+        it = item(s, i)
+        assert it["title"] == "Pimsleur Spanish 1" and it["finished"] == "" and it["done"] == it["total"] == 2
+
+
+# ───────────── single entries ─────────────
+def test_quick_log_and_the_log_it_again_question():
+    with tempfile.TemporaryDirectory() as d:
+        s = settings(d)
+        quick(s)
+        assert quick(s) == {"duplicate": True}
+        quick(s, again=True)
+        quick(s, date="2026-11-25")
+        x = st(s)
+        assert x["totals"]["all"]["minutes"] == 54 and x["items"] == [] and x["milestones"] == []
+        assert x["titles"] == [{"title": "InnerFrench 12", "type": "podcast", "minutes": 18}]
+        oid = x["history"][0]["id"]
+        do(s, lambda l: lb.oneoff_edit(l, oid, {"title": "InnerFrench 13", "type": "podcast", "minutes": 20}, TODAY))
+        do(s, lambda l: lb.oneoff_delete(l, oid))
+        assert st(s)["totals"]["all"]["minutes"] == 36
+        assert raises(lambda: quick(s, minutes=""), "minutes") and raises(lambda: quick(s, title=" "), "title")
+        assert raises(lambda: quick(s, date="2026-11-27"), "future")
+
+
+# ───────────── totals ─────────────
+def test_streak_and_weeks():
+    with tempfile.TemporaryDirectory() as d:
+        s = settings(d)
+        fri = D(2026, 11, 27)
+        for day_ in ("2026-11-23", "2026-11-24", "2026-11-25", "2026-11-27"):
+            quick(s, minutes=10, date=day_, today=fri)
+        quick(s, minutes=99, date="2026-11-22", today=fri)                # last week, a Sunday
+        t = st(s, fri)["totals"]
+        assert t["streak"] == 1 and t["week"]["minutes"] == 40 and t["all"]["minutes"] == 139 and t["week_from"] == "2026-11-23"
+        assert st(s, D(2026, 11, 26))["totals"]["streak"] == 4          # Sunday to Wednesday, ending yesterday
+
+
+def test_one_log_per_language():
+    with tempfile.TemporaryDirectory() as d:
+        s = settings(d)
+        quick(s, minutes=40)
+        i = add(s, "Assimil", "course", 100, lang="fr", word="Day")
+        pid = item(s, i, lang="fr")["parts"][0]["id"]
+        do(s, lambda l: lb.part_log(l, i, pid, {"minutes": 25}, TODAY, True), lang="fr")
+        assert st(s, lang="es")["totals"]["all"]["minutes"] == 40 and st(s, lang="es")["items"] == []
+        assert st(s, lang="fr")["totals"]["all"]["minutes"] == 25 and st(s, lang="fr")["lang_name"] == "French"
+        assert sorted(n for n in os.listdir(d) if n.startswith("logbook-")) == ["logbook-es.json", "logbook-fr.json"]
+        assert json.load(open(lb.log_path(d, "fr")))["language"] == "fr"
+
+
+# ───────────── a log written before 0.5.0 ─────────────
+def test_titles_are_split_into_what_it_is_and_which_part():
+    f = lb.split_title
+    assert f("Pimsleur Level 1 Lesson 4") == ("Pimsleur Level 1", "Lesson 4")
+    assert f("Salvador S01E01", "show") == ("Salvador", "S01E01") and f("Salvador 1x02", "show") == ("Salvador", "S01E02")
+    assert f("Salvador - s1 e3", "show") == ("Salvador", "S01E03")
+    assert f("Blade Runner 2049", "show") == ("Blade Runner 2049", "")       # a show's bare number is its name
+    assert f("Lupin Episode 3", "show") == ("Lupin", "Episode 3")
+    assert f("Assimil 12") == ("Assimil", "12") and f("Assimil Leçon 12") == ("Assimil", "Leçon 12")
+    assert f("Dreaming Spanish") == ("Dreaming Spanish", "") and f("2049") == ("2049", "")
+
+
+def test_an_older_log_is_brought_forward_and_kept():
+    with tempfile.TemporaryDirectory() as d:
+        s = settings(d)
+        lb.write_json(lb.log_path(d, "es"), OLD)
+        before = open(lb.log_path(d, "es"), encoding="utf-8").read()
+        x = st(s, D(2026, 11, 29))
+        items = {i["title"]: i for i in x["items"]}
+        assert sorted(items) == ["Pimsleur Level 1", "Salvador"]
+        p = items["Pimsleur Level 1"]
+        assert (p["type"], p["done"], p["total"], p["minutes"], p["finished"]) == ("course", 2, 2, 61, "")
+        assert [(q["name"], q["done"], q["minutes"]) for q in p["parts"]] == [("Lesson 4", "2026-11-26", 30), ("Lesson 5", "2026-11-27", 31)]
+        assert p["parts"][1]["sessions"][0]["note"] == "hard" and p["parts"][1]["sessions"][0]["id"] == "aaa112"
+        sv = items["Salvador"]
+        assert [(q["name"], q["minutes"], len(q["sessions"])) for q in sv["parts"]] == [("S01E01", 62, 1), ("S01E02", 60, 2)]
+        assert sv["finished"] == "2026-11-28"
+        singles = {h["title"]: h for h in x["history"] if h["kind"] == "oneoff"}
+        assert sorted(singles) == ["Blade Runner 2049", "Otto von Bismarck, canciller y demonio", "italki 3"]
+        assert singles["Otto von Bismarck, canciller y demonio"]["link"].endswith("3_DJB6-vCT4")
+        assert x["totals"]["all"]["minutes"] == sum(e["minutes"] for e in OLD["entries"]) and x["totals"]["entries"] == 8
+        ids = {m["id"]: m for m in x["milestones"]}
+        assert "hours-10" in ids and "finished-gone" in ids and ids["finished-" + sv["id"]]["item"] == sv["id"]
+        assert "finished-salvador" not in ids
+        assert open(lb.kept_copy(d, "es"), encoding="utf-8").read() == before      # the file as it was
+        now = json.load(open(lb.log_path(d, "es"), encoding="utf-8"))
+        assert now["format"] == 2 and "entries" not in now and "_upgraded" not in now
+        for n in range(15):                              # ordinary backups are tidied; that copy never is
+            quick(s, title="t%d" % n, today=D(2026, 11, 29))
+        assert os.path.exists(lb.kept_copy(d, "es")) and len(lb.backups(d, "es")) == lb.KEEP_BACKUPS
+        st(s, D(2026, 11, 29))
+        assert open(lb.kept_copy(d, "es"), encoding="utf-8").read() == before
+
+
+def test_a_finished_mark_with_nothing_behind_it_can_be_removed():
+    with tempfile.TemporaryDirectory() as d:
+        s = settings(d)
+        lb.write_json(lb.log_path(d, "es"), OLD)
+        st(s)
+        do(s, lambda l: lb.milestone_remove(l, "finished-gone"))
+        assert "finished-gone" not in {m["id"] for m in st(s)["milestones"]}
+
+
+# ───────────── safety of the data ─────────────
+def test_a_damaged_log_is_never_overwritten():
+    with tempfile.TemporaryDirectory() as d:
+        s = settings(d)
+        quick(s)
+        quick(s, title="another")
+        for bad in ("{ broken", json.dumps({"items": [{"id": "1", "title": "x", "parts": [{"id": "p", "name": "n"}]}], "oneoffs": []}),
+                    json.dumps({"entries": [{"date": "2026-13-40", "minutes": 5}]}), "[]"):
+            open(lb.log_path(d, "es"), "w").write(bad)
+            x = st(s)
+            assert "can't be read" in x["error"] and "newest backup" in x["error"] and x["items"] == []
+            assert raises(lambda: quick(s, title="more"), "can't be read")
+            assert open(lb.log_path(d, "es")).read() == bad
 
 
 def test_backups_keep_the_last_ten_and_hold_the_previous_version():
     with tempfile.TemporaryDirectory() as d:
         s = settings(d)
         for n in range(14):
-            lb.add_entry(s, "es", E(title="Lesson %d" % n), TODAY)
+            quick(s, title="t%d" % n)
         b = lb.backups(d, "es")
-        assert len(b) == 10
-        newest = json.load(open(b[-1], encoding="utf-8"))
-        assert len(newest["entries"]) == 13 and len(lb.load_log(d, "es")["entries"]) == 14
+        assert len(b) == 10 and len(json.load(open(b[-1]))["oneoffs"]) == 13
         assert lb.backups(d, "fr") == []
-
-
-def test_log_file_is_plain_readable_text():
-    with tempfile.TemporaryDirectory() as d:
-        lb.add_entry(settings(d), "es", E(title="Aquí no hay quien viva S01E01", kind="show", minutes=48), TODAY)
         text = open(lb.log_path(d, "es"), encoding="utf-8").read()
-        assert "Aquí no hay quien viva S01E01" in text and '"minutes": 48' in text
-
-
-def test_order_newest_first():
-    es = [dict(date="2026-11-25", added="2026-11-25T09:00:00", title="a"),
-          dict(date="2026-11-26", added="2026-11-26T08:00:00", title="b"),
-          dict(date="2026-11-26", added="2026-11-26T20:00:00", title="c")]
-    assert [e["title"] for e in lb.ordered(es)] == ["c", "b", "a"]
+        assert "\n" in text and '"title": "t13"' in text         # plain and readable
 
 
 def test_folder_must_be_chosen_and_exist():
-    raises(lambda: lb.add_entry(settings(""), "es", E(), TODAY), "choose a data folder")
-    raises(lambda: lb.add_entry(settings("/no/such/folder/here"), "es", E(), TODAY), "can't be found")
-    st = lb.state(settings(""), "es", TODAY)
-    assert st["configured"] is False and st["error"] == ""
+    assert st(settings(""))["configured"] is False
+    x = st(settings("/no/such/folder"))
+    assert x["configured"] is False and "can't be found" in x["error"]
+    assert raises(lambda: quick(settings("")), "choose a data folder")
 
 
-# ───────────── stage 2: fast entry and lookups ─────────────
-def test_next_title():
-    assert lb.next_title("Pimsleur Spanish L1 Lesson 5") == "Pimsleur Spanish L1 Lesson 6"
-    assert lb.next_title("El crimen de Pazos S01E03") == "El crimen de Pazos S01E04"
-    assert lb.next_title("Show S01E09") == "Show S01E10"
-    assert lb.next_title("Lesson 099") == "Lesson 100"
-    assert lb.next_title("Conversation with a tutor") is None
-    assert lb.series_key("Pimsleur  Spanish L1 Lesson 5") == "pimsleur spanish l1 lesson"
-    assert lb.series_key("2049") is None and lb.series_key("No number") is None
-
-
-def test_examples_2_and_3_next_in_series_is_offered():
+# ───────────── languages and settings ─────────────
+def test_adding_a_language_and_remembering_the_current_one():
     with tempfile.TemporaryDirectory() as d:
-        s = settings(d)
-        lb.add_entry(s, "es", E(date="2026-11-25"), TODAY)
-        lb.add_entry(s, "es", E(title="El crimen de Pazos S01E01", kind="show", minutes=52), TODAY)
-        nxt = lb.state(s, "es", TODAY)["suggest"]["next"]
-        assert {"title": "El crimen de Pazos S01E02", "type": "show", "minutes": 52,
-                "after": "El crimen de Pazos S01E01"} == nxt[0]
-        assert (nxt[1]["title"], nxt[1]["type"], nxt[1]["minutes"]) == ("Pimsleur Spanish L1 Lesson 6", "course", 30)
-
-
-def test_suggestions_follow_the_newest_entry_and_skip_logged_ones():
-    es = [dict(date="2026-11-20", added="a", title="Lesson 5", type="course", minutes=30),
-          dict(date="2026-11-21", added="b", title="Lesson 6", type="course", minutes=28),
-          dict(date="2026-11-10", added="c", title="Lesson 7", type="course", minutes=30),   # back-filled
-          dict(date="2026-11-22", added="d", title="Tutor chat", type="conversation", minutes=45)]
-    sg = lb.suggestions(es)
-    assert [(n["title"], n["minutes"]) for n in sg["next"]] == [("Lesson 8", 28)]
-    assert [t["title"] for t in sg["titles"]] == ["Tutor chat", "Lesson 6", "Lesson 5", "Lesson 7"]
-    many = [dict(date="2026-11-%02d" % (n + 1), added="", title="Series%s 1" % chr(65 + n), type="show", minutes=10)
-            for n in range(8)]
-    assert len(lb.suggestions(many)["next"]) == 5
-    assert lb.suggestions(many)["next"][0]["title"] == "SeriesH 2"            # most recent first
-    assert lb.suggestions([]) == {"next": [], "titles": []}
-    linked = [dict(date="2026-11-22", added="", title="Easy Spanish 301", type="other", minutes=13, link="https://youtu.be/x")]
-    assert lb.suggestions(linked)["next"] == [] and lb.suggestions(linked)["titles"][0]["title"] == "Easy Spanish 301"
-    same_second = [dict(date="2026-11-26", added="t", title="A 1", type="show", minutes=5),
-                   dict(date="2026-11-26", added="t", title="B 1", type="show", minutes=5)]
-    assert [n["title"] for n in lb.suggestions(same_second)["next"]] == ["B 2", "A 2"]   # the later one first
-
-
-def test_youtube_links_are_recognised_and_nothing_else():
-    ok = ["https://www.youtube.com/watch?v=abcdefghijk", "https://youtu.be/abcdefghijk?t=30",
-          "https://m.youtube.com/watch?v=abcdefghijk&list=PL1", "http://youtube.com/shorts/abcdefghijk",
-          "https://music.youtube.com/watch?v=abc-def_hij"]
-    assert all(lb.youtube_id(u) for u in ok)
-    assert lb.youtube_id(ok[1]) == "abcdefghijk"
-    for bad in ["https://www.netflix.com/watch/80100172", "https://evil.example/watch?v=abcdefghijk",
-                "https://youtube.com.evil.example/watch?v=abcdefghijk", "https://www.youtube.com/watch?v=short",
-                "https://www.youtube.com/@channel", "file:///etc/passwd", "youtube.com/watch?v=abcdefghijk",
-                "Pimsleur Lesson 5", ""]:
-        assert lb.youtube_id(bad) is None, bad
-
-
-YT_PAGE = ('<html><head><meta property="og:title" content="Espa&ntilde;ol con Juan &amp; amigos">'
-           '</head><body><script>var x={"videoDetails":{"lengthSeconds":"1290"}};</script></body></html>')
-
-
-def test_example_13_youtube_link_fills_title_and_duration():
-    seen = []
-    r = lb.lookup("https://youtu.be/abcdefghijk", settings("x"), get=lambda url, h=None: seen.append(url) or YT_PAGE)
-    assert r == {"source": "YouTube", "title": "Español con Juan & amigos", "minutes": 22,
-                 "link": "https://www.youtube.com/watch?v=abcdefghijk"}
-    assert seen == ["https://www.youtube.com/watch?v=abcdefghijk"]             # only the rebuilt address is fetched
-    assert lb.parse_youtube('<meta itemprop="duration" content="PT1H2M30S"><meta name="title" content="T">') == ("T", 3750)
-    assert lb.parse_youtube("<html>consent page</html>") == (None, None)
-    assert lb.minutes_of(20) == 1 and lb.minutes_of(89) == 1 and lb.minutes_of(90) == 2
-
-
-def test_example_14_failed_lookup_gives_a_plain_message():
-    def offline(url, h=None):
-        raise ValueError(lb.LOOKUP_FAILED % "no connection")
-    raises(lambda: lb.lookup("https://youtu.be/abcdefghijk", settings("x"), get=offline), "type the duration yourself")
-    raises(lambda: lb.lookup("https://youtu.be/abcdefghijk", settings("x"), get=lambda u, h=None: "<html></html>"),
-           "didn't give a length")
-    off = dict(settings("x"), lookups=False)
-    raises(lambda: lb.lookup("https://youtu.be/abcdefghijk", off, get=offline), "turned off")
-    raises(lambda: lb.lookup("https://www.netflix.com/watch/80100172", settings("x"), get=offline), "can look up")
-
-
-def test_episode_length_from_tmdb():
-    calls = []
-
-    def fake(url, headers=None):
-        calls.append((url, headers))
-        if "/search/tv" in url:
-            return json.dumps({"results": [{"id": 4242, "name": "El crimen de Pazos"}, {"id": 1, "name": "Other"}]})
-        if url.startswith(lb.TMDB + "/tv/4242/season/1/episode/2"):
-            return json.dumps({"runtime": 52})
-        if "/episode/3" in url:
-            return json.dumps({"runtime": None})
-        raise ValueError(lb.LOOKUP_FAILED % "the site answered 404")
-
-    s = dict(settings("x"), tmdb_key="k" * 32)
-    assert lb.lookup("El crimen de Pazos S01E02", s, get=fake) == {"source": "TMDB", "minutes": 52,
-                                                                    "show": "El crimen de Pazos"}
-    assert "query=El+crimen+de+Pazos" in calls[0][0] and "api_key=" + "k" * 32 in calls[0][0]
-    assert lb.lookup("el crimen de pazos - s1e2", s, get=fake)["minutes"] == 52
-    raises(lambda: lb.lookup("El crimen de Pazos S01E03", s, get=fake), "no running time")
-    raises(lambda: lb.lookup("El crimen de Pazos S01E09", s, get=fake), "no S01E09")
-    raises(lambda: lb.lookup("El crimen de Pazos S01E02", settings("x"), get=fake), "TMDB key")
-    calls.clear()
-    token = "t" * 200                                                         # a long key is sent as a header
-
-    def fake_v4(url, headers=None):
-        calls.append((url, headers))
-        return json.dumps({"results": [{"id": 7, "name": "Show"}]} if "/search/tv" in url else {"runtime": 40})
-
-    assert lb.lookup("Show S01E02", dict(s, tmdb_key=token), get=fake_v4)["minutes"] == 40
-    assert all(h == {"Authorization": "Bearer " + token} and "api_key" not in u for u, h in calls)
-
-
-def test_settings_keep_the_key_out_of_the_page():
-    with tempfile.TemporaryDirectory() as d:
-        os.environ["LOGBOOK_SETTINGS"] = os.path.join(d, "s.json")
+        os.environ["LOGBOOK_SETTINGS"] = os.path.join(d, "settings.json")
         try:
-            s = settings(d)
-            lb.set_options(s, {"lookups": False, "tmdb_key": "a" * 32})
-            saved = lb.load_settings()
-            assert saved["lookups"] is False and saved["tmdb_key"] == "a" * 32
-            st = lb.state(saved, "es", TODAY)
-            assert st["tmdb"] is True and st["lookups"] is False and "a" * 32 not in json.dumps(st)
-            raises(lambda: lb.set_options(s, {"tmdb_key": "has spaces and <tags>"}), "TMDB key")
-            lb.set_options(s, {"lookups": True})
-            assert lb.load_settings()["tmdb_key"] == "a" * 32                  # untouched when not sent
+            lb.write_json(lb.settings_path(), {"folder": d, "languages": [{"code": "es", "name": "Spanish"}], "week_start": 0,
+                                               "lookups": True, "tmdb_key": "k" * 32, "junk": 1})
+            s = lb.load_settings()
+            assert lb.pick_lang(s) == "es" and "junk" not in s
+            assert lb.language_add(s, {"code": " FR ", "name": "French"}) == {"ok": True, "lang": "fr"}
+            s = lb.load_settings()
+            assert [l["code"] for l in lb.languages(s)] == ["es", "fr"] and lb.pick_lang(s) == "fr" and s["tmdb_key"] == "k" * 32
+            assert lb.pick_lang(s, "es") == "es" and lb.pick_lang(s, "xx") == "fr"
+            assert raises(lambda: lb.language_add(s, {"code": "fr", "name": "Français"}), "already")
+            assert raises(lambda: lb.language_add(s, {"code": "de", "name": "french"}), "already")
+            assert raises(lambda: lb.language_add(s, {"code": "d", "name": "German"}), "short code")
+            assert raises(lambda: lb.language_add(s, {"code": "de", "name": ""}), "name")
+            lb.set_current(s, "es")
+            assert lb.pick_lang(lb.load_settings()) == "es"
+            assert raises(lambda: lb.set_current(s, "xx"), "unknown")
+            x = lb.state(lb.load_settings(), "fr", TODAY)
+            assert x["tmdb"] is True and "k" * 32 not in json.dumps(x)       # the key never reaches the page
+            assert lb.languages({"languages": "nonsense"}) == [{"code": "es", "name": "Spanish"}]
         finally:
             del os.environ["LOGBOOK_SETTINGS"]
 
 
-def test_secure_lookups_fall_back_to_other_certificate_sets():
-    import io, ssl, urllib.error
-    tried = []
-
-    class Page(io.BytesIO):
-        def __enter__(self): return self
-        def __exit__(self, *a): return False
-
-    def first_fails(req, timeout=None, context=None):
-        tried.append(context)
-        if len(tried) == 1:
-            raise urllib.error.URLError(ssl.SSLCertVerificationError("no local issuer certificate"))
-        return Page(b"hello")
-
-    lb.GOOD_CONTEXT.clear()
-    if any(os.path.isfile(f) for f in lb.CA_FILES):
-        assert lb.http_get("https://www.youtube.com/watch?v=abcdefghijk", opener=first_fails) == "hello"
-        assert len(tried) == 2 and lb.GOOD_CONTEXT == [tried[1]]
-        tried.clear()
-        lb.http_get("https://www.youtube.com/watch?v=abcdefghijk", opener=lambda r, timeout=None, context=None: Page(b"x"))
-    lb.GOOD_CONTEXT.clear()
-
-    def never(req, timeout=None, context=None):
-        raise urllib.error.URLError(ssl.SSLCertVerificationError("no local issuer certificate"))
-    raises(lambda: lb.http_get("https://www.youtube.com/watch?v=abcdefghijk", opener=never), "Install Certificates")
-
-    def down(req, timeout=None, context=None):
-        raise urllib.error.URLError(OSError("nodename nor servname provided"))
-    raises(lambda: lb.http_get("https://www.youtube.com/watch?v=abcdefghijk", opener=down), "no connection: ")
+# ───────────── card numbers ─────────────
+def test_no_stats_file_shows_time_only():
+    with tempfile.TemporaryDirectory() as d:
+        x = st(settings(d))
+        assert x["cards"] == {"numbers": None, "note": ""} and x["progress"]["words_next"] is None
 
 
-def test_episode_titles_in_other_spellings():
-    for t in ["Show S01E02", "show s1e2", "Show - S01 E02", "Show 1x02", "El crimen de Pazos 1x2"]:
-        m = lb.EPISODE.match(t)
-        assert m and int(m.group(2) or m.group(4)) == 1 and int(m.group(3) or m.group(5)) == 2, t
-    for t in ["Show", "Lesson 5", "S01E02", "1920x1080"]:
-        assert not lb.EPISODE.match(t), t
-
-
-# ───────────── stage 3: card numbers from Waypoint ─────────────
-def stats_file(folder, days):
-    with open(os.path.join(folder, lb.STATS_FILE), "w", encoding="utf-8") as f:
-        json.dump({"app": "PathToFluent Waypoint", "format": 1, "days": days}, f)
-
-
-def day(date, known, lang="es", **kw):
-    return dict({"date": date, "language": lang, "known_words": known, "learning_words": 40,
-                 "known_sentences": 100, "cards_studied": 480, "cards_ready": 25, "cards_waiting": 604}, **kw)
-
-
-def test_example_6_no_stats_file_shows_time_only():
+def test_card_numbers_their_change_and_each_language_its_own():
     with tempfile.TemporaryDirectory() as d:
         s = settings(d)
-        lb.add_entry(s, "es", E(), TODAY)
-        st = lb.state(s, "es", TODAY)
-        assert st["cards"] == {"numbers": None, "note": ""} and st["totals"]["all"]["minutes"] == 30
-
-
-def test_card_numbers_and_their_change():
-    with tempfile.TemporaryDirectory() as d:
-        stats_file(d, [day("2026-10-20", 200), day("2026-10-27", 240), day("2026-11-18", 290), day("2026-11-19", 300),
-                       day("2026-11-25", 310), day("2026-11-26", 312), day("2026-11-26", 9, lang="fr"),
-                       day("2026-11-27", 999)])                       # a line dated after today is ignored
-        n = lb.state(settings(d), "es", TODAY)["cards"]["numbers"]
-        assert n == {"date": "2026-11-26", "known_words": 312, "learning_words": 40, "cards_studied": 480,
-                     "cards_waiting": 604, "change7": 12, "change30": 72}  # vs 19 Nov (300) and 27 Oct (240)
-        assert lb.state(settings(d), "fr", TODAY)["cards"]["numbers"]["known_words"] == 9
-
-
-def test_changes_are_left_out_when_the_file_has_no_old_days():
-    with tempfile.TemporaryDirectory() as d:
-        stats_file(d, [day("2026-11-25", 310), day("2026-11-26", 312)])
-        n = lb.state(settings(d), "es", TODAY)["cards"]["numbers"]
-        assert (n["known_words"], n["change7"], n["change30"]) == (312, None, None)
-        stats_file(d, [day("2026-11-10", 280)])                       # not reconciled lately: still shown, with its date
-        n = lb.state(settings(d), "es", TODAY)["cards"]["numbers"]
-        assert (n["date"], n["known_words"], n["change7"]) == ("2026-11-10", 280, 0)
-        stats_file(d, [])
-        assert lb.state(settings(d), "es", TODAY)["cards"]["numbers"] is None
+        write_stats(d, [day("2026-10-20", 20), day("2026-11-19", 60), day("2026-11-26", 90), day("2026-11-27", 999),
+                        day("2026-11-26", 7, "fr")])
+        n = st(s)["cards"]["numbers"]
+        assert (n["date"], n["known_words"], n["change7"], n["change30"], n["cards_waiting"]) == ("2026-11-26", 90, 30, 70, 200)
+        assert st(s, lang="fr")["cards"]["numbers"]["known_words"] == 7
+        assert st(s)["progress"]["words_next"] == 100 and st(s)["progress"]["words_to_go"] == 10
+        before = open(os.path.join(d, lb.STATS_FILE)).read()
+        quick(s)
+        assert open(os.path.join(d, lb.STATS_FILE)).read() == before      # Logbook never writes it
 
 
 def test_damaged_stats_file_never_breaks_the_log():
     with tempfile.TemporaryDirectory() as d:
         s = settings(d)
-        lb.add_entry(s, "es", E(), TODAY)
-        for bad in ("{ not json", '{"days": 5}', '{"days": [{"date": "soon", "language": "es"}]}', "[]"):
-            open(os.path.join(d, lb.STATS_FILE), "w").write(bad)
-            st = lb.state(s, "es", TODAY)
-            assert st["cards"]["numbers"] is None and "time only" in st["cards"]["note"], bad
-            assert st["error"] == "" and st["totals"]["all"]["minutes"] == 30
-        stats_file(d, [day("2026-11-26", "many")])                     # a number that isn't a number
-        assert lb.state(s, "es", TODAY)["cards"]["numbers"]["known_words"] is None
+        open(os.path.join(d, lb.STATS_FILE), "w").write("{ nope")
+        quick(s)
+        x = st(s)
+        assert "can't be read" in x["cards"]["note"] and x["totals"]["all"]["minutes"] == 18
 
 
-def test_logbook_never_writes_the_stats_file_and_can_read_it_elsewhere():
+def test_stats_can_live_in_another_folder():
     with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as other:
-        stats_file(other, [day("2026-11-26", 312)])
-        before = open(os.path.join(other, lb.STATS_FILE)).read()
-        s = dict(settings(d), stats_folder=other)
-        lb.add_entry(s, "es", E(), TODAY)
-        assert lb.state(s, "es", TODAY)["cards"]["numbers"]["known_words"] == 312
-        assert open(os.path.join(other, lb.STATS_FILE)).read() == before
-        assert not os.path.exists(os.path.join(d, lb.STATS_FILE))
-        os.environ["LOGBOOK_SETTINGS"] = os.path.join(d, "s.json")
-        try:
-            raises(lambda: lb.set_options(s, {"stats_folder": os.path.join(d, "nope")}), "doesn't exist")
-            lb.set_options(s, {"stats_folder": ""})
-            assert lb.load_settings()["stats_folder"] == ""
-        finally:
-            del os.environ["LOGBOOK_SETTINGS"]
+        write_stats(other, [day("2026-11-26", 42)])
+        assert st(settings(d, stats_folder=other))["cards"]["numbers"]["known_words"] == 42
 
 
-def test_reads_the_file_waypoint_really_writes():
-    way = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "waypoint", "addon")
-    if not os.path.isfile(os.path.join(way, "daily.py")):
-        return                                                         # Waypoint's source isn't next door
-    sys.path.insert(0, way)
-    import daily
-    with tempfile.TemporaryDirectory() as d:
-        stats = {"known_words": 300, "learning_words": 41, "known_sentences": 90, "ready": 20, "held": 610}
-        daily.write(d, daily.day_line(stats, 470, "es", D(2026, 11, 19)))
-        for known in (305, 312):                                       # example 7: several runs in one day
-            daily.write(d, daily.day_line(dict(stats, known_words=known), 480, "es", TODAY))
-        assert len(json.load(open(os.path.join(d, lb.STATS_FILE)))["days"]) == 2
-        n = lb.state(settings(d), "es", TODAY)["cards"]["numbers"]
-        assert (n["known_words"], n["cards_studied"], n["cards_waiting"], n["change7"]) == (312, 480, 610, 12)
-
-
-# ───────────── stage 4: milestones and the summary file ─────────────
+# ───────────── milestones ─────────────
 def test_milestone_steps():
-    assert lb.steps_upto(9.9, lb.HOUR_STEPS) == [] and lb.steps_upto(10, lb.HOUR_STEPS) == [10]
-    assert lb.steps_upto(320, lb.HOUR_STEPS) == [10, 25, 50, 100, 200, 300]
-    assert lb.steps_upto(2100, lb.WORD_STEPS) == [100, 250, 500, 1000, 1500, 2000]
-    assert [lb.next_step(v, lb.HOUR_STEPS) for v in (0, 10, 99.5, 100, 250)] == [10, 25, 100, 200, 300]
-    assert [lb.next_step(v, lb.WORD_STEPS) for v in (312, 1000, 1499, 1500)] == [500, 1500, 1500, 2000]
+    assert lb.steps_upto(260, lb.HOUR_STEPS) == [10, 25, 50, 100, 200] and lb.next_step(100, lb.HOUR_STEPS) == 200
+    assert lb.next_step(0, lb.HOUR_STEPS) == 10 and lb.next_step(1200, lb.WORD_STEPS) == 1500
 
 
-def big(date, hours, title="Marathon"):
-    return dict(title=title, type="show", minutes=int(hours * 60), date=date)
-
-
-def test_examples_8_and_9_hundred_hours_recorded_once():
+def test_hours_are_recorded_once_and_dated_the_day_they_were_passed():
     with tempfile.TemporaryDirectory() as d:
         s = settings(d)
-        for n in range(4):                                             # 96 hours on earlier days
-            lb.add_entry(s, "es", big("2026-11-2%d" % n, 24, "Day %d" % n), TODAY)
-        lb.add_entry(s, "es", big("2026-11-25", 3, "Evening"), TODAY)
-        lb.add_entry(s, "es", dict(title="Almost", type="show", minutes=40, date="2026-11-25"), TODAY)   # 99 h 40
-        ids = lambda: [m["id"] for m in lb.load_log(d, "es")["milestones"]]
-        assert ids() == ["hours-10", "hours-25", "hours-50"]
-        last = lb.add_entry(s, "es", dict(title="Over the line", type="show", minutes=30), TODAY)["id"]  # 100 h 10
-        m = [x for x in lb.load_log(d, "es")["milestones"] if x["id"] == "hours-100"][0]
-        assert (m["date"], m["label"], m["kind"], m["value"]) == ("2026-11-26", "100 hours of Spanish", "hours", 100)
-        assert "hours-100" in [x["label"] and x["id"] for x in lb.state(s, "es", TODAY)["milestones"]]
-        lb.delete_entry(s, "es", last, TODAY)                          # back under 100 hours
-        assert lb.state(s, "es", TODAY)["totals"]["all"]["minutes"] == 99 * 60 + 40
-        assert ids().count("hours-100") == 1
-        lb.add_entry(s, "es", dict(title="Over again", type="show", minutes=60), D(2026, 11, 27))
-        again = [x for x in lb.load_log(d, "es")["milestones"] if x["id"] == "hours-100"]
-        assert len(again) == 1 and again[0]["date"] == "2026-11-26"    # not announced a second time
-
-
-def test_milestones_are_dated_the_day_they_were_passed():
-    with tempfile.TemporaryDirectory() as d:
-        s = settings(d)
-        lb.add_entry(s, "es", big("2026-11-03", 12), TODAY)            # back-filled
-        lb.add_entry(s, "es", big("2026-11-01", 6, "Earlier"), TODAY)  # now 10 h was reached on the 3rd still
-        m = {x["id"]: x["date"] for x in lb.load_log(d, "es")["milestones"]}
-        assert m == {"hours-10": "2026-11-03"}
+        i = add(s, "Lupin", "show", 20)
+        for n in range(1, 10):
+            tick(s, i, "Episode %d" % n, 60, "2026-11-%02d" % n)
+        log_time(s, i, "Episode 10", 30, "2026-11-10")
+        assert [m for m in st(s)["milestones"]] == []
+        log_time(s, i, "Episode 10", 45, "2026-11-12")
+        m = st(s)["milestones"]
+        assert [(x["id"], x["date"], x["label"]) for x in m] == [("hours-10", "2026-11-12", "10 hours of Spanish")]
+        assert raises(lambda: do(s, lambda l: lb.milestone_remove(l, "hours-10")), "stands")
+        p = part(s, i, "Episode 10")
+        do(s, lambda l: lb.session_delete(l, i, p["id"], p["sessions"][1]["id"]))
+        assert [x["id"] for x in st(s)["milestones"]] == ["hours-10"]     # stays, and is not recorded twice
+        log_time(s, i, "Episode 10", 45, "2026-11-20")
+        assert [(x["id"], x["date"]) for x in st(s)["milestones"]] == [("hours-10", "2026-11-12")]
+        newest = part(s, i, "Episode 10")["sessions"][1]["id"]
+        do(s, lambda l: lb.session_delete(l, i, p["id"], newest))
+        do(s, lambda l: lb.milestone_remove(l, "hours-10"))               # allowed once under 10 hours
+        assert st(s)["milestones"] == []
 
 
 def test_known_word_milestones_come_from_the_stats_file():
     with tempfile.TemporaryDirectory() as d:
         s = settings(d)
-        stats_file(d, [day("2026-11-10", 90), day("2026-11-15", 120), day("2026-11-26", 312), day("2026-11-26", 600, lang="fr")])
-        st = lb.state(s, "es", TODAY)
-        got = {m["id"]: (m["date"], m["label"]) for m in st["milestones"]}
-        assert got == {"words-100": ("2026-11-15", "100 known words"), "words-250": ("2026-11-26", "250 known words")}
-        assert st["progress"]["words_next"] == 500 and st["progress"]["words_to_go"] == 188
-        assert st["progress"]["hours_next"] == 10 and st["progress"]["minutes_to_go"] == 600
-        stats_file(d, [day("2026-11-26", 80)])                         # numbers drop: nothing is taken back
-        assert len(lb.state(s, "es", TODAY)["milestones"]) == 2
-        assert len(lb.backups(d, "es")) == 0                           # and nothing was re-saved for no reason
+        write_stats(d, [day("2026-11-20", 99), day("2026-11-22", 260), day("2026-11-25", 240)])
+        m = {x["id"]: x for x in st(s)["milestones"]}
+        assert sorted(m) == ["words-100", "words-250"] and m["words-250"]["date"] == "2026-11-22"
+        assert raises(lambda: do(s, lambda l: lb.milestone_remove(l, "words-100")), "can't be removed")
 
 
-def test_finishing_a_show_is_a_milestone_i_record_and_can_take_back():
+# ───────────── the summary file ─────────────
+def test_summary_has_the_numbers_and_only_what_i_typed():
     with tempfile.TemporaryDirectory() as d:
-        s = settings(d)
-        lb.add_entry(s, "es", E(title="El crimen de Pazos S01E06", kind="show", minutes=50), TODAY)
-        lb.add_entry(s, "es", E(), TODAY)
-        lb.add_entry(s, "es", E(title="Easy Spanish podcast 12", kind="podcast"), TODAY)
-        lb.add_entry(s, "es", E(title="Ocho apellidos vascos", kind="show", minutes=98), TODAY)
-        cands = lb.state(s, "es", TODAY)["finishable"]
-        assert cands == [{"title": "Ocho apellidos vascos", "type": "show"}, {"title": "Pimsleur Spanish L1", "type": "course"},
-                         {"title": "El crimen de Pazos", "type": "show"}]
-        lb.finish(s, "es", {"title": "El crimen de Pazos", "type": "show"}, TODAY)
-        st = lb.state(s, "es", TODAY)
-        m = st["milestones"][0]
-        assert (m["label"], m["kind"], m["date"]) == ("Finished El crimen de Pazos", "finished", "2026-11-26")
-        assert "El crimen de Pazos" not in [c["title"] for c in st["finishable"]]
-        raises(lambda: lb.finish(s, "es", {"title": "el crimen de pazos"}, TODAY), "already")
-        raises(lambda: lb.finish(s, "es", {"title": ""}, TODAY), "what you finished")
-        raises(lambda: lb.finish(s, "es", {"title": "X", "date": "2026-12-01"}, TODAY), "future")
-        lb.unfinish(s, "es", m["id"], TODAY)
-        assert lb.state(s, "es", TODAY)["milestones"] == []
-        lb.add_entry(s, "es", big("2026-11-20", 11), TODAY)
-        raises(lambda: lb.unfinish(s, "es", "hours-10", TODAY), "can't be removed")
-
-
-def test_summary_file_has_the_numbers_and_only_what_i_typed():
-    with tempfile.TemporaryDirectory() as d:
-        s = settings(d)
-        stats_file(d, [day("2026-11-19", 300), day("2026-11-26", 312)])
-        lb.add_entry(s, "es", E(title="Last week show S01E01", kind="show", minutes=50, date="2026-11-18"), TODAY)
-        lb.add_entry(s, "es", E(date="2026-11-23", note="felt easy", link="https://example.com/private"), TODAY)
-        lb.add_entry(s, "es", big("2026-11-24", 10.5, "Long weekend binge"), TODAY)
+        s = settings(d, tmdb_key="k" * 32)
+        write_stats(d, [day("2026-11-26", 120)])
+        i = add(s, "Lupin", "show", 3, link="https://example.com/lupin")
+        add(s, "Assimil", "course", 100)
+        tick(s, i, "Episode 1", 50, "2026-11-17")
+        log_time(s, i, "Episode 2", 20)
+        quick(s, link="https://www.youtube.com/watch?v=abcdefghijk")
         text = open(lb.summary_path(d, "es"), encoding="utf-8").read()
-        sm = json.loads(text)
-        assert sm["language"] == "es" and sm["language_name"] == "Spanish" and sm["date"] == "2026-11-26"
-        assert sm["this_week"]["from"] == "2026-11-23" and sm["this_week"]["to"] == "2026-11-29"
-        assert sm["this_week"]["minutes"] == 660 and sm["this_week"]["hours"] == 11.0
-        assert sm["this_week"]["by_type"] == {"course": 30, "show": 630}
-        assert [e["title"] for e in sm["this_week"]["entries"]] == ["Pimsleur Spanish L1 Lesson 5", "Long weekend binge"]
-        assert sm["this_week"]["entries"][0]["note"] == "felt easy"
-        assert [e["title"] for e in sm["last_week"]["entries"]] == ["Last week show S01E01"] and sm["last_week"]["minutes"] == 50
-        assert sm["all_time"] == {"minutes": 710, "hours": 11.8, "by_type": {"show": 680, "course": 30}, "entries": 3,
-                                  "first_day": "2026-11-18"}
-        assert sm["cards"]["known_words"] == 312 and sm["cards"]["change7"] == 12
-        assert [m["label"] for m in sm["milestones_new"]] == ["100 known words", "250 known words", "10 hours of Spanish"]
-        assert sm["next"]["hours_next"] == 25 and sm["summary_last_used"] is None
-        assert d not in text and "example.com" not in text and "recorded" not in text and '"id"' not in text
+        x = json.loads(text)
+        assert (x["language"], x["language_name"], x["format"]) == ("es", "Spanish", 1)
+        assert x["this_week"]["minutes"] == 38 and x["last_week"]["minutes"] == 50 and x["all_time"]["minutes"] == 88
+        assert x["this_week"]["entries"][0] == {"date": "2026-11-26", "type": "show", "title": "Lupin", "part": "Episode 2",
+                                                "minutes": 20, "note": ""}
+        assert x["in_progress"] == [{"title": "Lupin", "type": "show", "parts_done": 1, "parts": 3, "minutes": 70,
+                                     "next": "Episode 2", "last_day": "2026-11-26"}]
+        assert x["not_started"] == [{"title": "Assimil", "type": "course", "parts": 100}]
+        assert x["cards"]["known_words"] == 120 and x["next"]["words_next"] == 250 and x["streak_days"] == 1
+        assert [m["label"] for m in x["milestones_all"]] == ["100 known words"] == [m["label"] for m in x["milestones_new"]]
+        assert d not in text and "http" not in text and "k" * 32 not in text
+        stamp = os.path.getmtime(lb.summary_path(d, "es"))
+        st(s)
+        assert os.path.getmtime(lb.summary_path(d, "es")) == stamp       # not rewritten when nothing changed
 
 
 def test_new_milestones_are_the_ones_since_the_summary_was_last_used():
     with tempfile.TemporaryDirectory() as d:
         s = settings(d)
-        lb.add_entry(s, "es", big("2026-11-20", 11), TODAY)
-        read = lambda: json.load(open(lb.summary_path(d, "es"), encoding="utf-8"))
-        assert [m["label"] for m in read()["milestones_new"]] == ["10 hours of Spanish"]
-        stamp = lb.mark_used(d, "es", now=datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=2))
-        assert abs((datetime.datetime.fromisoformat(stamp) - datetime.datetime.utcnow()).total_seconds()) < 60   # UTC
-        lb.state(s, "es", TODAY)
-        sm = read()
-        assert sm["milestones_new"] == [] and sm["summary_last_used"] == stamp
-        assert [m["label"] for m in sm["milestones_all"]] == ["10 hours of Spanish"]
-        log = lb.load_log(d, "es")                                     # a later milestone is new again
-        log["milestones"].append({"id": "finished-x", "kind": "finished", "type": "show", "title": "X", "date": "2026-11-26",
-                                  "label": "Finished X", "recorded": "2099-01-01T00:00:00"})
-        lb.save_log(d, "es", log)
-        lb.state(s, "es", TODAY)
-        assert [m["label"] for m in read()["milestones_new"]] == ["Finished X"]
-        open(lb.used_path(d, "es"), "w").write("garbage")              # a bad marker counts as never used
-        assert lb.last_used(d, "es") == ""
+        i = add(s, "Lupin", "show", 1)
+        tick(s, i, "Episode 1", 50)
+        assert len(json.load(open(lb.summary_path(d, "es")))["milestones_new"]) == 1
+        lb.mark_used(d, "es", datetime.datetime(2100, 1, 1))
+        st(s)
+        x = json.load(open(lb.summary_path(d, "es")))
+        assert x["milestones_new"] == [] and len(x["milestones_all"]) == 1 and x["summary_last_used"].startswith("2100")
+        assert x["finished_last_30_days"] == [{"title": "Lupin", "type": "show", "date": TODAY.isoformat(), "minutes": 50}]
 
 
-def test_summary_is_not_rewritten_when_nothing_changed():
-    with tempfile.TemporaryDirectory() as d:
-        s = settings(d)
-        lb.add_entry(s, "es", E(), TODAY)
-        p = lb.summary_path(d, "es")
-        os.utime(p, (1, 1))
-        lb.state(s, "es", TODAY)
-        assert os.path.getmtime(p) == 1
-        lb.state(s, "es", D(2026, 11, 27))                             # a new day changes it
-        assert os.path.getmtime(p) != 1
+# ───────────── lookups ─────────────
+def test_youtube_links_are_recognised_and_nothing_else():
+    ok = lb.youtube_id
+    assert ok("https://www.youtube.com/watch?v=3_DJB6-vCT4&t=10") == "3_DJB6-vCT4" and ok("https://youtu.be/3_DJB6-vCT4") == "3_DJB6-vCT4"
+    for bad in ("https://evil.example/watch?v=3_DJB6-vCT4", "file:///etc/passwd", "https://youtube.com.evil.example/watch?v=3_DJB6-vCT4",
+                "https://www.youtube.com/watch?v=short", "Salvador S01E01"):
+        assert ok(bad) is None
+
+
+def test_youtube_link_fills_title_and_duration_and_a_failure_is_plain():
+    page = '<meta property="og:title" content="Easy French 301 &amp; more"> "lengthSeconds":"1105"'
+    s = settings("x")
+    r = lb.lookup("https://youtu.be/3_DJB6-vCT4", s, lambda url, headers=None: page)
+    assert r == {"source": "YouTube", "title": "Easy French 301 & more", "minutes": 18, "link": "https://www.youtube.com/watch?v=3_DJB6-vCT4"}
+
+    def down(url, headers=None):
+        raise ValueError(lb.LOOKUP_FAILED % "no connection: offline")
+    assert raises(lambda: lb.lookup("https://youtu.be/3_DJB6-vCT4", s, down), "type the duration yourself")
+    assert raises(lambda: lb.lookup("https://youtu.be/3_DJB6-vCT4", settings("x", lookups=False)), "turned off")
+    assert raises(lambda: lb.lookup("just words", s), "can look up")
+
+
+def fake_tmdb(calls):
+    def get(url, headers=None):
+        calls.append((url, headers))
+        if "/search/tv" in url:
+            return json.dumps({"results": [{"id": 96677, "name": "Lupin", "original_name": "Lupin", "first_air_date": "2021-01-08"},
+                                           {"id": 31, "name": "Lupin the Third", "original_name": "ルパン三世", "first_air_date": "1971-10-24"},
+                                           {"name": "no id"}]})
+        if url.split("?")[0].endswith("/tv/96677"):
+            return json.dumps({"name": "Lupin", "seasons": [{"season_number": 0, "episode_count": 2}, {"season_number": 2, "episode_count": 1},
+                                                            {"season_number": 1, "episode_count": 2}]})
+        if "/tv/96677/season/1/episode/2" in url:
+            return json.dumps({"runtime": 52})
+        if "/tv/96677/season/1" in url:
+            return json.dumps({"season_number": 1, "episodes": [{"episode_number": 1, "name": "Chapter 1", "runtime": 47},
+                                                                {"episode_number": 2, "name": "Episode 2", "runtime": None}]})
+        if "/tv/96677/season/2" in url:
+            return json.dumps({"season_number": 2, "episodes": [{"episode_number": 1, "name": "Chapter 6", "runtime": 43}]})
+        raise ValueError(lb.LOOKUP_FAILED % "the site answered 404")
+    return get
+
+
+def test_episode_length_from_tmdb_and_the_key_stays_out_of_the_address_when_it_is_a_token():
+    calls = []
+    s = settings("x", tmdb_key="k" * 32)
+    r = lb.lookup("Lupin S01E02", s, fake_tmdb(calls))
+    assert r == {"source": "TMDB", "minutes": 52, "show": "Lupin"} and "api_key=" + "k" * 32 in calls[0][0]
+    assert all(u.startswith("https://api.themoviedb.org/3/") for u, _ in calls)
+    assert raises(lambda: lb.lookup("Lupin S01E02", settings("x")), "add a tmdb key")
+    assert raises(lambda: lb.lookup("Lupin S09E09", s, fake_tmdb([])), "no S09E09")
+    calls = []
+    lb.lookup("Lupin 1x02", settings("x", tmdb_key="t" * 60), fake_tmdb(calls))
+    assert "t" * 60 not in calls[0][0] and calls[0][1] == {"Authorization": "Bearer " + "t" * 60}
+
+
+def test_a_show_is_found_with_its_episodes_season_by_season():
+    s = settings("x", tmdb_key="k" * 32)
+    r = lb.lookup_show("lupin", s, fake_tmdb([]))
+    assert [(c["code"], c["title"], c["by"], c["also"]) for c in r["choices"]] == [("96677", "Lupin", "2021", ""), ("31", "Lupin the Third", "1971", "ルパン三世")]
+    r = lb.lookup_show("", s, fake_tmdb([]), code="96677")
+    assert r["parts"] == ["S01E01 Chapter 1 (47 min)", "S01E02", "S02E01 Chapter 6 (43 min)"]      # specials left out, seasons in order
+    assert (r["title"], r["type"], r["minutes"], r["seasons"], r["source"]) == ("Lupin", "show", 90, 2, "TMDB")
+    assert lb.clean_names(r["parts"]) == r["parts"] and lb.name_minutes(r["parts"][0]) == 47
+    assert raises(lambda: lb.lookup_show("lupin", settings("x")), "add a tmdb key")
+    assert raises(lambda: lb.lookup_show("l", s), "name") and raises(lambda: lb.lookup_show("", s, code="../x"), "not a show")
+    assert raises(lambda: lb.lookup_show("", s, fake_tmdb([]), code="5"), "404")
+    assert raises(lambda: lb.lookup_show("lupin", settings("x", tmdb_key="k" * 32, lookups=False)), "turned off")
+
+
+def test_lengths_written_in_a_part_name():
+    f = lb.name_minutes
+    assert f("3. Natanz (37 min)") == 37 and f("Intro (1 h 10 min)") == 70 and f("Chapter 2") == 0 and f("S01E01 (0 min)") == 0
+
+
+def test_podcast_and_audiobook_links_are_recognised():
+    assert lb.podcast_ids("https://podcasts.apple.com/fr/podcast/innerfrench/id1234567890?i=1000123456789") == ("fr", "1234567890", "1000123456789")
+    assert lb.podcast_ids("https://podcasts.example.com/fr/podcast/x/id1?i=2") is None
+    assert lb.audible_code("https://www.audible.fr/pd/Le-Petit-Prince/B00ABCDEFG") == ("fr", "B00ABCDEFG")
+    assert lb.audible_code("https://audible.evil.example/pd/x/B00ABCDEFG") is None
+
+
+# ───────────── the command line ─────────────
+def run(*args, env=None):
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "logbook.py")
+    return subprocess.run([sys.executable, script] + list(args), capture_output=True, text=True, env=env)
 
 
 def test_command_line_summary_and_mark_used():
-    import subprocess
-    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "logbook.py")
     with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as home:
         env = dict(os.environ, LOGBOOK_SETTINGS=os.path.join(home, "none.json"))
-        run = lambda *a: subprocess.run([sys.executable, here] + list(a), capture_output=True, text=True, env=env)
-        r = run("--summary", "--folder", d)
+        r = run("--summary", "--folder", d, env=env)
         assert r.returncode == 1 and "No log found" in r.stdout
-        lb.add_entry(settings(d), "es", E(), datetime.date.today())
-        os.remove(lb.summary_path(d, "es"))
-        r = run("--summary", "--folder", d)
-        assert r.returncode == 0 and "es: 30 min this week, 30 min in all" in r.stdout, r.stdout + r.stderr
-        assert os.path.exists(lb.summary_path(d, "es"))
-        r = run("--mark-used", "--folder", d, "--lang", "es")
-        assert r.returncode == 0 and "marked as used" in r.stdout and lb.last_used(d, "es")
-        r = run("--summary", "--folder", os.path.join(d, "missing"))
+        quick(settings(d), minutes=30, today=datetime.date.today())
+        quick(settings(d), minutes=20, today=datetime.date.today(), lang="fr")
+        os.remove(lb.summary_path(d, "fr"))
+        r = run("--summary", "--folder", d, env=env)
+        assert r.returncode == 0 and "es: 30 min this week, 30 min in all" in r.stdout and "fr: 20 min this week" in r.stdout, r.stdout + r.stderr
+        assert os.path.exists(lb.summary_path(d, "fr"))
+        r = run("--mark-used", "--folder", d, "--lang", "es", env=env)
+        assert r.returncode == 0 and "marked as used" in r.stdout and os.path.exists(lb.used_path(d, "es")) and not os.path.exists(lb.used_path(d, "fr"))
+        r = run("--summary", "--folder", os.path.join(d, "missing"), env=env)
         assert r.returncode != 0 and "can't be found" in r.stderr
         open(lb.log_path(d, "es"), "w").write("{ broken")
-        r = run("--summary", "--folder", d)
+        r = run("--summary", "--folder", d, env=env)
         assert r.returncode != 0 and "can't be read" in r.stderr and open(lb.log_path(d, "es")).read() == "{ broken"
+
+
+def test_command_line_brings_an_older_log_forward():
+    with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as home:
+        lb.write_json(lb.log_path(d, "es"), OLD)
+        r = run("--summary", "--folder", d, env=dict(os.environ, LOGBOOK_SETTINGS=os.path.join(home, "none.json")))
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert json.load(open(lb.log_path(d, "es")))["format"] == 2 and os.path.exists(lb.kept_copy(d, "es"))
+        assert json.load(open(lb.summary_path(d, "es")))["all_time"]["minutes"] == 474
 
 
 if __name__ == "__main__":

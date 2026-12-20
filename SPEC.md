@@ -1,46 +1,70 @@
 ---
 project: Logbook
-status: testing
+status: 0.5.0 built, awaiting my test
 owner: PathToFluent
 type: Python script with a browser page
 created: 2026-11-26
-updated: 2026-11-26
+updated: 2026-12-20
 ---
 
 # PathToFluent Logbook
 
 ## 1. Goal
-I want one place that records the time I spend with Spanish (shows, Pimsleur lessons, podcasts, reading, conversation) next to my card numbers from Waypoint. "Working" means logging a session takes a few seconds, I can see my hours and known words add up, and the data sits in a plain file that my tutor agent can read to draft a progress post for me to approve.
+I want one place that records the time I spend with a language (shows, Pimsleur and Assimil lessons, podcasts, reading, conversation) next to my card numbers from Waypoint. A show, course or book goes in with its episodes, lessons or chapters, and I tick them off one at a time. "Working" means ticking a lesson takes a few seconds, time put into a lesson I have not finished still counts that day, each item shows how far through I am, I can see my hours and known words add up, and the data sits in a plain file that my tutor agent can read.
 
 ## 2. How I'll use it
-1. I finish a Pimsleur lesson or an episode. I open Logbook in my browser.
-2. I tap a recent item (the next lesson or episode is already suggested with its usual duration), or I type a new one: what it was, the type, how long.
-3. The entry appears in the list and my totals update.
-4. Card numbers appear by themselves. Waypoint writes them each time it reconciles; I never type them.
-5. Once a week my tutor agent reads the log and sends me a draft post. I approve it, edit it, or skip it. Nothing is posted without my yes.
-6. When I cross a milestone (100 hours, 500 known words), the draft that week says so.
+1. I start a course or a show. I add it with its title and how many lessons or episodes it has. For a show I can have the episodes filled in from TMDB.
+2. I finish a lesson or an episode. I open Logbook, find the item, type the minutes against the next part and press Done.
+3. If I stop part-way through a lesson, I type the minutes and press Log. The time counts today and the lesson stays open. When I finish it I press Done with the rest of the time.
+4. For a one-off, such as a single video, a podcast episode or a conversation, I use Quick log at the top.
+5. Card numbers appear by themselves. Waypoint writes them each time it reconciles; I never type them.
+6. I switch language at the top of the page. Each language has its own log.
+7. My tutor agent can read the summary file to see my week and what I have in progress.
 
 ## 3. Rules
 
-**Entries**
-1. An entry has: date, type, title, duration in minutes, and an optional note and link.
-2. Types are: show, course, podcast, reading, conversation, other. Pimsleur is a course.
-3. The date defaults to today. I can set any past date. A future date is refused.
-4. Duration is required and must be between 1 and 1,440 minutes.
-5. Each language has its own log file and its own totals, streak and milestones. The page shows one language at a time, with a switch at the top. Spanish is the first.
-6. I can edit or delete any entry. Deleting asks me to confirm first.
-7. Two entries with the same date, title and duration are allowed (I may watch something twice), but Logbook asks "log it again?" before saving the second.
+**Shows, courses and books**
+1. An item is something with parts to work through: a show with episodes, a course with lessons or days, a book with chapters. It has a title, a type, its parts, and an optional link and note.
+2. Types are: show, course, book, podcast, reading, conversation, other.
+2a. When I add an item I say how many parts it has and what one is called, and Logbook names them "Lesson 1" to "Lesson 30". If I don't say, a show or podcast has episodes, a course has lessons, a book or reading has chapters, a conversation has sessions, anything else has parts. Or I type the names myself, one per line.
+2b. An item has between 1 and 500 parts. No two parts of one item share a name, and no two items share the same title and type. Capital letters are ignored when comparing.
+2c. I can change an item's title, type, link and note, and the parts still to do: rename them, remove them, or add more. Ticked parts are always kept. A part that has time logged against it cannot be removed from the list until that time is removed.
+2d. Adding more parts carries the numbering on from the last one: after "Lesson 5" comes "Lesson 6", after "S01E08" comes "S01E09".
+2e. I can delete an item. Deleting asks first; if time is logged against it, the question says how much, and that time comes off my totals.
 
-**Fast entry**
+**Logging time against a part**
+3. Done ticks a part: it records the minutes and the date, and marks the part finished on that date. Log records the minutes and the date and leaves the part open.
+3a. The date defaults to today. I can set any past date. A future date is refused.
+4. Minutes must be between 1 and 1,440. Done may be pressed with the minutes left empty when time is already logged against the part; it then only ticks it.
+4a. Each stretch of time counts toward the totals on its own date. A part's time is the sum of its stretches.
+4b. I can change the minutes or date of any stretch, or remove it. Removing asks first.
+4c. Unticking a part keeps the time logged against it and asks first. Time can also be added to a part that is already ticked.
+4d. Parts can be ticked in any order. The page offers the first unticked one as "next".
+4e. The minutes box starts with the length written at the end of the part's name, such as "(52 min)", less whatever is already logged. With no length in the name it starts with the time I put into the part I ticked most recently, or empty if this part already has time.
+
+**Finishing**
+5. Each language has its own log file and its own totals, streak and milestones. The page shows one language at a time, with a switch at the top, and opens in the one used last. Languages are added in Settings.
+5a. An item is not started, in progress, or finished. It is in progress once any time is logged against it or a part is ticked.
+5b. Ticking the last part finishes the item, dated the day of its latest part. I can also mark it finished by hand while parts remain; the page asks first.
+5c. I can reopen a finished item. Unticking a part of a finished item reopens it, and so does adding more parts to one that was complete. Logging more time against a finished item leaves it finished.
+5d. Finished items are hidden behind a "Show finished" switch. Nothing else is ever hidden.
+
+**Quick log**
+6. A one-off has a title, a type, minutes, a date, and an optional note and link. It is not on the list of shows, courses and books and has no parts. I can edit or delete any one-off; deleting asks first.
+7. Two one-offs with the same title, date and minutes are allowed, but Logbook asks "log it again?" before saving the second.
 7a. A Clear button empties What, Minutes, Note and Link without saving anything.
 7b. A Look up button asks for the duration directly, and always says what happened or why not.
-8. Logbook remembers each title with its type and last duration, and offers matches as I type.
-9. If a title ends in a number ("Lesson 5", "S01E03"), Logbook offers the next one in the series ("Lesson 6", "S01E04") with the same type and duration.
-10. The five most recent series show as one-tap buttons at the top of the page.
+8. Titles I have used before are offered as I type. If I type the title of something on my list, the page says so and points me to it.
+
+**Finding a show or a book**
+9. When adding an item I can type a show's name and press Find show. Logbook lists up to five matching shows from TMDB; choosing one fills in the title, the type and every episode, season by season, named like "S01E02 Its title (52 min)". Specials are left out. This needs my TMDB key.
+9a. Find audiobook does the same from Audible's public catalogue, by title or by Audible link, with no key.
+9b. Nothing is saved until I press Save, and I can change the list first. If a lookup fails, a short note says why and the form stays as I left it.
 
 **Durations from a link or a title**
 10a. If I paste a YouTube link, Logbook fills in the title and duration from the public page. No login is used.
-10b. If I type a show and episode ("El crimen de Pazos S01E02"), Logbook looks up the episode's running time in TMDB, using the same free key as Scout. This is optional and off until I add a key.
+10b. If I type a show and episode in Quick log ("El crimen de Pazos S01E02"), Logbook looks up the episode's running time in TMDB, using the same free key as Scout. This is optional and off until I add a key.
+10e. If I paste an Apple Podcasts episode link, Logbook fills in the title (the show's name, then the episode's), the length and the type from Apple's public catalogue. No login and no key.
 10c. If a lookup fails or there is no internet, the form stays as I left it and I type the duration myself. A lookup never blocks saving.
 10d. Logbook never signs in to anything and never reads my browser's logins. A Netflix link is kept on the entry as a link only.
 
@@ -54,19 +78,21 @@ I want one place that records the time I spend with Spanish (shows, Pimsleur les
 14a. Time spent on Anki reviews is not counted as hours. Card numbers are shown beside the hours, not added to them.
 
 **Totals**
-15. The page shows hours for this week, this month and all time, in total and by type.
+15. The page shows hours for this week, this month and all time, in total and by type. Time logged against parts and one-offs both count, each on its own date.
+15a. Each item shows how many of its parts are ticked, its own total time, and a progress bar. Items in progress are listed first, most recently worked on at the top.
+15b. A History list shows everything logged, newest first.
 16. A week runs Monday to Sunday.
 17. The page shows known words today and the change over the last 7 and 30 days, when the stats file has those days.
-18. A streak is the number of days in a row, ending today or yesterday, with at least one entry.
+18. A streak is the number of days in a row, ending today or yesterday, with any time logged.
 
 **Milestones**
-19. Milestones are: total hours at 10, 25, 50, 100, then every 100; known words at 100, 250, 500, 1,000, then every 500; each show or course finished (I mark it finished myself).
-20. A milestone is recorded once, dated the day it was first passed. Deleting entries later does not remove it.
-20a. A "finished" mark I made by mistake can be removed, after a confirm. Hours and known-words milestones can't be removed.
+19. Milestones are: total hours at 10, 25, 50, 100, then every 100; known words at 100, 250, 500, 1,000, then every 500; each show, course or book I finish.
+20. A milestone is recorded once, dated the day it was first passed. Taking time off later does not remove an hours milestone by itself.
+20a. Reopening an item removes its finished milestone. I can remove an hours milestone myself only when my hours are back below it. A known-words milestone can't be removed.
 20b. The page shows how far I am from the next hours and known-words milestones.
 
 **The hand-off**
-21. After every change, and whenever the page loads, Logbook brings that language's summary file up to date: this week's and last week's totals and entries, this month's and all-time totals, the streak, card numbers, how far to the next milestones, every milestone, and the milestones that are new since the summary was last used for a post.
+21. After every change, and whenever the page loads, Logbook brings that language's summary file up to date: this week's and last week's totals and entries, this month's and all-time totals, the streak, card numbers, items in progress with how far through each is, items not started, items finished in the last 30 days, how far to the next milestones, every milestone, and the milestones that are new since the summary was last used for a post.
 21a. "Last used" is a small marker file. Running `python3 logbook.py --mark-used --folder <folder>` sets it to now. Until it exists, every milestone counts as new.
 21b. `python3 logbook.py --summary --folder <folder>` brings the summary up to date without opening the page, so a scheduled job can refresh it first.
 22. Logbook does not write posts and does not talk to X. Drafting belongs to the agent; posting needs my approval each time.
@@ -96,6 +122,13 @@ I want one place that records the time I spend with Spanish (shows, Pimsleur les
 | 13 | I paste a YouTube link while online | Title and duration fill in. I can change either before saving. |
 | 14 | I paste a YouTube link with no internet | Nothing fills in, a short note says the lookup failed, and I can still type and save. |
 | 15 | I switch the page to French and log a lesson | It goes into the French log. Spanish totals, streak and milestones do not change. |
+| 16 | I add the course "Pimsleur French 1" with 30 parts | It appears as not started, 0 of 30, with "Lesson 1" to "Lesson 30". No totals change. |
+| 17 | I type 20 against Lesson 1 and press Log | The course shows 0 of 30 and 20 min. Today's total rises by 20. Lesson 1 is still open and shows 20 min so far. |
+| 18 | Two days later I type 15 against Lesson 1 and press Done | Lesson 1 is ticked with 35 min. The 20 stays on the first day and the 15 counts on the second. Lesson 2 is offered next. |
+| 19 | I press Done on a lesson with time logged and the minutes left empty | It is ticked. No time is added. |
+| 20 | I untick a lesson | It is open again and keeps its time. A finished course is in progress again and its milestone is removed. |
+| 21 | I open a log written by 0.4.1 holding "Pimsleur Level 1 Lesson 4", "Salvador S01E01" and a YouTube video | A course "Pimsleur Level 1" with "Lesson 4" ticked, a show "Salvador" with "S01E01" ticked, and the video as a single entry. All-time minutes are unchanged. The old file is in `backups/` as `logbook-es-before-0.5.0.json`. |
+| 22 | I find the show "Lupin" and choose it | The title, the type and every episode fill in, each ending with its length. Nothing is saved until I press Save. |
 
 ## 5. Not doing
 - No posting to X or anywhere else. No accounts, no passwords, no keys.
@@ -108,8 +141,8 @@ I want one place that records the time I spend with Spanish (shows, Pimsleur les
 - No charts in the first version. Numbers first.
 
 ## 6. Inputs and outputs
-- **Reads:** `logbook-es.json` (my entries, one file per language); `waypoint_stats.json` (written by Waypoint, optional).
-- **Writes:** `logbook-es.json`; `logbook_summary-es.json` (for the agent); `logbook_summary_used-es.json` (the "last used" marker, only when asked); `backups/logbook-es-<date-time>.json`.
+- **Reads:** `logbook-es.json` (one file per language: items with their parts and the time logged against each, one-offs, milestones); `waypoint_stats.json` (written by Waypoint, optional).
+- **Writes:** `logbook-es.json`; `logbook_summary-es.json` (for the agent); `logbook_summary_used-es.json` (the "last used" marker, only when asked); `backups/logbook-es-<date-time>.json`; `backups/logbook-es-before-0.5.0.json` (once, when an older log is brought forward).
 - **Folder:** one data folder that I choose the first time I run it and can change in settings. Nothing is hard-coded. I'll start with my existing hand-off folder.
 - **Settings I can change:** data folder; where the Waypoint stats file is; languages; the type list; TMDB key (optional); link lookups on or off; the milestone steps; the day the week starts.
 - **Needed from Waypoint:** a small change so each reconcile writes that day's line to `waypoint_stats.json` in a folder I choose (off by default).
@@ -150,6 +183,19 @@ I want one place that records the time I spend with Spanish (shows, Pimsleur les
 | Anki review time is not counted | The card numbers already show that work. |
 | Mac only for now | Simpler; phone logging can come later. |
 | Durations come from public pages and TMDB, never from my logins | A local script can't safely use my browser's sign-ins, and shouldn't. |
+| The show, course or book is the thing I track, with its parts as a checklist under it (20 December 2026) | That is how I think about study: this course, lesson by lesson. Typing a full title for every session, and the Next up buttons that went with it, are gone. |
+| Time logged without ticking sits on the lesson, as dated stretches, not on the course as a whole | I chose this on 20 December 2026. A lesson done over two days shows both days. |
+| A show works like a course, with its episodes as parts | I chose this on 20 December 2026. |
+| French is added beside Spanish, not in place of it | I chose this on 20 December 2026. The Spanish log stays and can be switched to. |
+| Unticking keeps the time; time is removed stretch by stretch | The tick says the part is finished, the stretches say when I worked. Mixing the two lost time by accident. |
+| Done with the minutes empty is allowed only when the part already has time | A part with no time at all is nearly always a slip. |
+| A part with time against it can't be dropped from the list | Editing the list of parts must never take time off my totals silently. |
+| Changing an item's title does not finish it, even if every part is ticked | A course brought forward from an older log has only the lessons I logged; it is not finished. |
+| Bringing an older log forward: an episode number or a word such as "Lesson" before the number names a part; a show's bare number does not; an entry with a link stays single; only shows, courses, books, podcasts and reading are grouped | "Blade Runner 2049" is a film, "Pimsleur Level 1 Lesson 4" is a lesson, and a YouTube video has no next one. |
+| The older file is kept under a name the ten-backup tidy never touches | It is the only copy in the old shape. |
+| The summary file keeps every key it had and its `format` 1 | Anything that already reads it keeps working. |
+| Episodes from TMDB are named "S01E02 Title (52 min)"; a title that is only "Episode 2" is left out | The season and number sort and stay unique; the length fills the minutes box. |
+| The page remembers the language used last | I open it and it is where I left it. |
 | Weekly draft reaches me Sunday 6pm local time; the approved post goes out Monday 9am US Eastern | The week closes Sunday; Monday morning is a reasonable first slot. Revisit after two months of X analytics. |
 
 ## 9. Open questions
@@ -162,7 +208,8 @@ I want one place that records the time I spend with Spanish (shows, Pimsleur les
 - [x] **Stage 3:** Waypoint writes `waypoint_stats.json`; Logbook shows card numbers and their change.
 - [x] **Stage 4:** Milestones and `logbook_summary.json`.
 - [x] **Stage 5:** The tutor agent's weekly routine: read the summary, draft a post, send it to me for approval.
-- [ ] **Later:** a second language; charts; Netflix history import; logging from my phone; Trailblazer adds an entry suggestion for each episode it builds.
+- [x] **Stage 6:** Version 0.5.0. Shows, courses and books as checklists; Log and Done on each part; older logs brought forward; languages added in Settings; shows from TMDB, audiobooks from Audible, podcast links.
+- [ ] **Later:** charts; Netflix history import; logging from my phone; Trailblazer adds an entry suggestion for each episode it builds.
 
 ## 11. How to check it works
 - Stage 1: run `python3 logbook.py`, add the entries from examples 1, 3 and 4, and compare the totals by hand. Open `logbook-es.json` and confirm the entries are readable. Add one more entry and confirm a file appears in `backups/`.
@@ -182,6 +229,7 @@ I want one place that records the time I spend with Spanish (shows, Pimsleur les
 - When done, update: status, the stage checkboxes, "Decisions made", and the log.
 
 ## 13. Log
+- 2026-12-20: 0.5.0 built. Shows, courses and books are checklists; Log records time against a part without ticking it; older logs are brought forward and the old file kept. 39 tests pass. Checked in a browser on a copy of my Spanish log: the six entries came through as one course, one show and four single entries with the same 6 h 55 min; added a course, pressed Log then Done, changed and removed a stretch, unticked, continued the migrated course from Lesson 5, added French and switched back. Not yet run by me. Not tried: Find show against TMDB itself (stand-in answers only), Find audiobook and the podcast link on the page, my real data folder, a phone. The weekly post job and the X account were closed on 29 November 2026; rules 21a and 22 are kept for the record.
 - 2026-11-26: Stage 5 set up: a scheduled task drafts the weekly post on Sundays, sends two versions for approval, posts the approved one and writes the marker. Logbook 0.4.1 (UTC stamps). The first real run is the test; nothing about the routine has run yet.
 - 2026-11-26: Stage 4 built, version 0.4.0: milestones (hours, known words, finished shows and courses), the Milestones section, `logbook_summary-es.json`, the last-used marker, and the `--summary` / `--mark-used` commands. 39 tests pass (adds examples 8 and 9). Page checked in a headless browser. Not yet run on my Mac. Next: stage 5, the weekly draft routine.
 - 2026-11-26: Stage 3 built. Logbook 0.3.0 shows a Cards section from `waypoint_stats.json`; Waypoint 0.7.0 writes that file when a "Daily numbers folder" is chosen. 30 Logbook tests and 6 new Waypoint tests pass, including one that reads a file written by Waypoint's own code (examples 6 and 7). Page checked in a headless browser. Waypoint's new setting and the write at reconcile are untested inside Anki. Real lookups confirmed working by me on my Mac.
