@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.parse
 from urllib.parse import urlparse, parse_qs, urlencode
 
-APP, VERSION = "PathToFluent Logbook", "0.5.0"
+APP, VERSION = "PathToFluent Logbook", "0.6.0"
 FORMAT = 2
 TOKEN = secrets.token_urlsafe(16)
 TYPES = ["show", "course", "book", "podcast", "reading", "conversation", "other"]
@@ -31,6 +31,7 @@ DEFAULT_LANGUAGES = [{"code": "es", "name": "Spanish"}]
 DEFAULT_SETTINGS = {"folder": "", "languages": DEFAULT_LANGUAGES, "current": "", "week_start": 0,
                     "lookups": True, "tmdb_key": "", "stats_folder": ""}
 STATS_FILE = "waypoint_stats.json"      # written by PathToFluent Waypoint; Logbook only reads it
+PASSIVE_FILE = "passive_immersion-%s.json"      # written by whatever reads your watch history; Logbook only reads it
 LOCK = threading.Lock()
 
 
@@ -668,6 +669,98 @@ def card_numbers(days, today):
             "change7": change(7), "change30": change(30)}
 
 
+# ───────────────────────────── passive immersion ─────────────────────────────
+A_LINK = re.compile(r"https?://[^\s<>\"']+")
+
+
+def passive_path(folder, lang):
+    return os.path.join(folder, PASSIVE_FILE % lang)
+
+
+def logged_videos(log):
+    """The YouTube videos I logged myself: any whose link is on a single entry or an item, or written in a note."""
+    texts = []
+    for o in log["oneoffs"]:
+        texts += [o.get("link", ""), o.get("note", "")]
+    for i in log["items"]:
+        texts += [i.get("link", ""), i.get("note", "")]
+        texts += [x.get("note", "") for p in i["parts"] for x in p["sessions"]]
+    found = (youtube_id(u.rstrip(".,;:!?)]")) for t in texts for u in A_LINK.findall(str(t or "")))
+    return {v for v in found if v}
+
+
+def read_passive(path, lang):
+    """The videos in the passive immersion file, as checked rows. Missing file -> None."""
+    if not os.path.isfile(path):
+        return None
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        if data.get("language", lang) != lang:
+            raise ValueError
+        out = []
+        for v in data["videos"]:
+            datetime.date.fromisoformat(v["date"])
+            if not is_minutes(v["minutes"]) or not 1 <= v["minutes"] <= MAX_MINUTES:
+                raise ValueError
+            vid = str(v.get("id") or "")
+            out.append({"date": v["date"], "minutes": v["minutes"], "id": vid if YT_ID.match(vid) else ""})
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        raise ValueError("The passive immersion file can't be read. Logbook is showing the time you logged only.")
+    return out
+
+
+def passive_days(videos, logged, today):
+    """One line per day, newest first: the minutes that count, how many videos they came from, and how many
+    were left out because I logged them myself. A video listed twice on one day counts once, the later line."""
+    if videos is None:
+        return None
+    rows_, n = {}, 0
+    for v in videos:
+        if v["date"] > today.isoformat():
+            continue
+        n += 1
+        rows_[(v["date"], v["id"] or n)] = v
+    days = {}
+    for v in rows_.values():
+        d = days.setdefault(v["date"], {"date": v["date"], "minutes": 0, "videos": 0, "left_out": 0})
+        if v["id"] and v["id"] in logged:
+            d["left_out"] += 1
+        else:
+            d["minutes"], d["videos"] = min(d["minutes"] + v["minutes"], MAX_MINUTES), d["videos"] + 1
+    return sorted(days.values(), key=lambda d: d["date"], reverse=True)
+
+
+def passive_totals(days, today, week_start=0):
+    """Passive minutes for this week, last week, this month and all time. None when there is no file."""
+    if days is None:
+        return None
+    week0 = today - datetime.timedelta(days=(today.weekday() - week_start) % 7)
+    last0 = week0 - datetime.timedelta(days=7)
+    out = {"week": 0, "last_week": 0, "month": 0, "all": 0}
+    for x in days:
+        d = datetime.date.fromisoformat(x["date"])
+        out["all"] += x["minutes"]
+        out["week"] += x["minutes"] if week0 <= d else 0
+        out["last_week"] += x["minutes"] if last0 <= d < week0 else 0
+        out["month"] += x["minutes"] if (d.year, d.month) == (today.year, today.month) else 0
+    out["left_out"] = sum(x["left_out"] for x in days)
+    out["latest"] = days[0]["date"] if days else ""
+    return out
+
+
+def passive_summary(days, today, week_start=0):
+    """The passive numbers as the summary file carries them: numbers only, no titles and no links."""
+    t = passive_totals(days, today, week_start)
+    if t is None:
+        return None
+    week0 = (today - datetime.timedelta(days=(today.weekday() - week_start) % 7)).isoformat()
+    amount = lambda m: {"minutes": m, "hours": round(m / 60, 1)}
+    return {"this_week": dict(amount(t["week"]), days=[{"date": x["date"], "minutes": x["minutes"]}
+                                                        for x in reversed(days) if x["date"] >= week0 and x["minutes"]]),
+            "last_week": amount(t["last_week"]), "this_month": amount(t["month"]), "all_time": amount(t["all"])}
+
+
 # ───────────────────────────── milestones ─────────────────────────────
 def new_milestones(log, days, lang_name, today, now=None):
     """Hours and known-words milestones passed but not yet recorded. Each is dated the day it was first passed."""
@@ -762,7 +855,7 @@ def span(entries, first, last):
                                         "minutes": x["minutes"], "note": x["note"]} for x in reversed(got)]}
 
 
-def build_summary(log, lang, lang_name, cards, used, today, week_start=0):
+def build_summary(log, lang, lang_name, cards, used, today, week_start=0, passive=None):
     """What a post could be written from: only what was typed, and the numbers. No paths, no accounts, no links."""
     week0 = today - datetime.timedelta(days=(today.weekday() - week_start) % 7)
     es = rows(log)
@@ -779,7 +872,7 @@ def build_summary(log, lang, lang_name, cards, used, today, week_start=0):
                            "by_type": t["month"]["by_type"]},
             "all_time": {"minutes": t["all"]["minutes"], "hours": round(t["all"]["minutes"] / 60, 1),
                          "by_type": t["all"]["by_type"], "entries": len(dates), "first_day": min(dates) if dates else None},
-            "streak_days": t["streak"], "cards": cards,
+            "streak_days": t["streak"], "cards": cards, "passive": passive_summary(passive, today, week_start),
             "in_progress": [{"title": v["title"], "type": v["type"], "parts_done": v["done"], "parts": v["total"],
                              "minutes": v["minutes"], "next": v["next_name"], "last_day": v["last"]}
                             for v in sorted(views, key=lambda v: v["last"], reverse=True)
@@ -809,8 +902,12 @@ def sync(settings, lang, today, log=None, save=False):
     if fresh or save or log.get("_upgraded"):
         save_log(folder, lang, log)
     numbers = card_numbers(days, today)
+    try:
+        passive, pnote = passive_days(read_passive(passive_path(folder, lang), lang), logged_videos(log), today), ""
+    except ValueError as e:
+        passive, pnote = None, str(e)
     summary = build_summary(log, lang, language_name(settings, lang), numbers, last_used(folder, lang), today,
-                            settings.get("week_start", 0))
+                            settings.get("week_start", 0), passive)
     try:
         with open(summary_path(folder, lang), encoding="utf-8") as f:
             same = json.load(f) == summary
@@ -818,7 +915,7 @@ def sync(settings, lang, today, log=None, save=False):
         same = False
     if not same:
         write_json(summary_path(folder, lang), summary)
-    return log, {"numbers": numbers, "note": note}
+    return log, {"numbers": numbers, "note": note, "passive": {"days": passive, "note": pnote}}
 
 
 # ───────────────────────────── lookups ─────────────────────────────
@@ -1270,7 +1367,7 @@ def state(settings, lang, today):
            "today": today.isoformat(), "configured": False, "error": "", "lookups": bool(settings.get("lookups", True)),
            "tmdb": bool(settings.get("tmdb_key")), "stats_folder": settings.get("stats_folder") or "",
            "items": [], "history": [], "titles": [], "totals": None, "milestones": [], "progress": None,
-           "cards": {"numbers": None, "note": ""}}
+           "cards": {"numbers": None, "note": ""}, "passive": {"totals": None, "days": [], "note": ""}}
     try:
         need_folder(settings)
     except ValueError as e:
@@ -1287,6 +1384,10 @@ def state(settings, lang, today):
         out["error"] = "Logbook can't write to the data folder: %s" % (e.strerror or e)
         return out
     es = rows(log)
+    passive = cards.pop("passive")
+    days = passive["days"]
+    out["passive"] = {"totals": passive_totals(days, today, settings.get("week_start", 0)), "days": days or [],
+                      "note": passive["note"]}
     out["items"] = [item_view(i) for i in log["items"]]
     out["history"] = ordered(es)
     seen = set()
@@ -1506,7 +1607,7 @@ PAGE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 header{display:flex;align-items:center;gap:12px;padding:18px 28px}header h1{font-size:20px;margin:0;letter-spacing:-.01em}
 header span{color:var(--mute);font-size:13px;flex:1}main{max-width:960px;margin:0 auto;padding:0 20px 80px}
 section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px 24px;margin-bottom:18px}
-section h2{margin:0 0 4px;font-size:16px}.hint{color:var(--mute);font-size:13px;margin:0 0 14px}
+section h2{margin:0 0 4px;font-size:16px}details{margin-top:12px}details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-bottom:8px}.hint{color:var(--mute);font-size:13px;margin:0 0 14px}
 .row{display:flex;gap:10px;align-items:center;margin:10px 0;flex-wrap:wrap}
 label{font-size:13px;color:var(--mute)}.f{display:flex;flex-direction:column;gap:4px}.f.grow{flex:1;min-width:200px}
 input,select,textarea{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
@@ -1562,7 +1663,10 @@ dialog::backdrop{background:#0006}.dlg{padding:18px 20px}.places{display:flex;ga
 <span class="err" id="formerr" role="alert"></span><span class="mute" id="looknote" role="status"></span></div>
 </form></section>
 
-<section id="totalsbox"><h2>Totals</h2><p class="hint" id="weekhint"></p><div class="tiles" id="tiles"></div></section>
+<section id="totalsbox"><h2>Active Immersion</h2><p class="hint" id="weekhint"></p><div class="tiles" id="tiles"></div></section>
+
+<section id="passivebox" class="hide"><h2>Passive Immersion</h2><p class="hint" id="passivehint"></p><div class="tiles" id="ptiles"></div>
+<details id="passivedays" class="hide"><summary>Day by day</summary><div id="pdays"></div></details></section>
 
 <section id="itemsbox"><h2>Shows, courses and books</h2><p class="hint">Press Done when you finish an episode, lesson or chapter. Press Log to record time against one you have not finished. Either way the minutes count on the day you enter.</p>
 <div id="items"></div>
@@ -1618,7 +1722,7 @@ async function load(){try{S=await api("/api/state")}catch(e){$("#formerr").textC
   const broken=S.configured&&S.error;show("#setup",!S.configured);show("#broken",!!broken);$("#brokenmsg").textContent=broken?S.error:"";
   const ready=S.configured&&!S.error;["#addbox","#totalsbox","#itemsbox","#cardsbox","#milebox","#listbox"].forEach(i=>show(i,ready));
   if(!S.configured&&S.error)$("#setup .hint").textContent=S.error+" Choose a folder to carry on.";
-  if(!ready)return;
+  if(!ready){show("#passivebox",false);return}
   ["#type","#itype"].forEach(i=>{if(!$(i).options.length)opts(i,S.types.map(t=>[t,cap(t)]))});
   $("#date").max=S.today;if(!$("#date").value)$("#date").value=S.today;
   $("#titles").replaceChildren(...S.titles.map(t=>{const o=el("option");o.value=t.title;return o}));
@@ -1635,7 +1739,18 @@ function tiles(){const t=S.totals,box=$("#tiles");box.replaceChildren();
   const parts=o=>Object.entries(o.by_type).sort((a,b)=>b[1]-a[1]).map(([k,v])=>cap(k)+" "+dur(v)).join(" · ");
   [["This week",t.week],["This month",t.month],["All time",t.all]].forEach(([name,o])=>{const d=el("div","tile");d.append(el("small",null,name),el("b",null,dur(o.minutes)),el("div","parts",parts(o)||"Nothing yet"));box.append(d)});
   const d=el("div","tile");d.append(el("small",null,"Streak"),el("b",null,t.streak+(t.streak==1?" day":" days")),el("div","parts",t.entries+(t.entries==1?" entry":" entries")+" in all"));box.append(d);
-  $("#weekhint").textContent="The week started on "+nice(t.week_from)+"."}
+  $("#weekhint").textContent="Time you logged yourself. The week started on "+nice(t.week_from)+".";passive()}
+function passive(){const p=S.passive,t=p.totals;show("#passivebox",!!(t||p.note));show("#ptiles",!!t);show("#passivedays",!!(t&&p.days.length));
+  if(!t){$("#passivehint").textContent=p.note;return}
+  const n=(v,w)=>v+" "+w+(v==1?"":"s");
+  $("#passivehint").textContent="Listening in the background, from your watch history. Kept apart from Active Immersion: not in your hours, your streak or your milestones."+(t.left_out?" "+n(t.left_out,"video")+" left out because you logged "+(t.left_out==1?"it":"them")+" yourself.":"");
+  const box=$("#ptiles");box.replaceChildren();
+  [["This week",t.week,"Last week "+dur(t.last_week)],["This month",t.month,""],["All time",t.all,n(p.days.filter(d=>d.minutes).length,"day")],
+   ["Latest day",p.days.length?p.days[0].minutes:0,t.latest?nice(t.latest):"Nothing yet"]].forEach(([name,v,sub])=>{
+    const d=el("div","tile");d.append(el("small",null,name),el("b",null,dur(v)),el("div","parts",sub));box.append(d)});
+  const tb=el("table"),head=el("tr");["Date","Videos","Left out","Time"].forEach(h=>head.append(el("th",null,h)));tb.append(head);
+  p.days.forEach(d=>{const tr=el("tr");[nice(d.date),d.videos,d.left_out||"",dur(d.minutes)].forEach(c=>tr.append(el("td",null,c)));tb.append(tr)});
+  $("#pdays").replaceChildren(tb)}
 function cards(){const box=$("#items"),fin=S.items.filter(i=>i.finished),live=S.items.filter(i=>!i.finished);box.replaceChildren();
   show("#showdonerow",fin.length>0);$("#showdonetext").textContent="Show finished ("+fin.length+")";
   if(!S.items.length){box.append(el("div","empty","Nothing here yet. Add the show, course or book you are working through."));return}

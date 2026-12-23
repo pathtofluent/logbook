@@ -473,6 +473,121 @@ def test_stats_can_live_in_another_folder():
 
 
 # ───────────── milestones ─────────────
+def write_passive(folder, videos, lang="es", **kw):
+    lb.write_json(lb.passive_path(folder, lang), dict({"format": 1, "language": lang, "videos": videos}, **kw))
+
+
+def vid(date, minutes, vid="", title=""):
+    return {"date": date, "id": vid, "title": title, "minutes": minutes}
+
+
+def test_no_passive_file_changes_nothing():
+    with tempfile.TemporaryDirectory() as d:
+        s = settings(d)
+        quick(s)
+        x = st(s)
+        assert x["passive"] == {"totals": None, "days": [], "note": ""}
+        assert json.load(open(lb.summary_path(d, "es")))["passive"] is None
+
+
+def test_passive_time_is_totalled_apart_from_my_hours():
+    with tempfile.TemporaryDirectory() as d:
+        s = settings(d)
+        quick(s, minutes=18)
+        write_passive(d, [vid("2026-11-26", 40, "aaaaaaaaaaa"), vid("2026-11-26", 25, "bbbbbbbbbbb"),
+                          vid("2026-11-24", 30, "ccccccccccc"), vid("2026-11-18", 60, "ddddddddddd"),
+                          vid("2026-10-30", 90, "eeeeeeeeeee"), vid("2026-11-27", 99, "fffffffffff")])
+        x = st(s)
+        t = x["passive"]["totals"]
+        assert (t["week"], t["last_week"], t["month"], t["all"]) == (95, 60, 155, 245)      # tomorrow's line is ignored
+        assert t["latest"] == "2026-11-26" and t["left_out"] == 0
+        assert x["passive"]["days"][0] == {"date": "2026-11-26", "minutes": 65, "videos": 2, "left_out": 0}
+        assert x["totals"]["all"]["minutes"] == 18 and x["totals"]["streak"] == 1 and x["totals"]["entries"] == 1
+        assert x["progress"]["minutes_to_go"] == 600 - 18 and x["milestones"] == []
+        assert all(e["kind"] != "passive" for e in x["history"])
+
+
+def test_passive_hours_never_earn_a_milestone_or_a_streak():
+    with tempfile.TemporaryDirectory() as d:
+        s = settings(d)
+        write_passive(d, [vid("2026-11-%02d" % n, 600, "aaaaaaaaa%02d" % n) for n in range(20, 27)])
+        x = st(s)
+        assert x["passive"]["totals"]["all"] == 4200 and x["milestones"] == [] and x["totals"]["streak"] == 0
+        assert not os.path.exists(lb.log_path(d, "es"))                 # reading the file never writes a log
+
+
+def test_a_video_i_logged_myself_is_left_out_of_passive_time():
+    with tempfile.TemporaryDirectory() as d:
+        s = settings(d)
+        write_passive(d, [vid("2026-11-26", 40, "aaaaaaaaaaa"), vid("2026-11-26", 25, "bbbbbbbbbbb"),
+                          vid("2026-11-25", 30, "ccccccccccc"), vid("2026-11-25", 10, "ddddddddddd"),
+                          vid("2026-11-25", 12, "eeeeeeeeeee")])
+        assert st(s)["passive"]["totals"]["all"] == 117
+        quick(s, link="https://www.youtube.com/watch?v=aaaaaaaaaaa&t=30s")              # a single entry with its link
+        i = add(s, "Canal", "show", 2, link="https://youtu.be/ccccccccccc")              # an item with its link
+        pid = part(s, i, "Episode 1")["id"]                                              # a link written in a note
+        do(s, lambda l: lb.part_log(l, i, pid, {"minutes": 9, "note": "saw https://www.youtube.com/watch?v=ddddddddddd."}, TODAY))
+        x = st(s)["passive"]
+        assert x["totals"]["all"] == 37 and x["totals"]["left_out"] == 3
+        assert x["days"] == [{"date": "2026-11-26", "minutes": 25, "videos": 1, "left_out": 1},
+                             {"date": "2026-11-25", "minutes": 12, "videos": 1, "left_out": 2}]
+        o = [e for e in st(s)["history"] if e["kind"] == "oneoff"][0]
+        do(s, lambda l: lb.oneoff_delete(l, o["id"]))                                    # un-log it and it is passive again
+        assert st(s)["passive"]["totals"]["all"] == 77
+
+
+def test_passive_lines_twice_capped_and_without_an_id():
+    with tempfile.TemporaryDirectory() as d:
+        s = settings(d)
+        write_passive(d, [vid("2026-11-26", 40, "aaaaaaaaaaa"), vid("2026-11-26", 55, "aaaaaaaaaaa"),      # later line wins
+                          vid("2026-11-26", 10), vid("2026-11-26", 10),                                  # no id: both count
+                          vid("2026-11-25", 1000, "bbbbbbbbbbb"), vid("2026-11-25", 1000, "ccccccccccc")])
+        days = st(s)["passive"]["days"]
+        assert days[0]["minutes"] == 75 and days[0]["videos"] == 3
+        assert days[1]["minutes"] == 1440                               # a day never holds more than 24 hours
+
+
+def test_a_damaged_passive_file_never_breaks_the_log():
+    with tempfile.TemporaryDirectory() as d:
+        s = settings(d)
+        quick(s, minutes=18)
+        for bad in ("{ broken", json.dumps({"videos": [vid("2026-11-26", 0, "aaaaaaaaaaa")]}),
+                    json.dumps({"videos": [vid("26 Nov", 5)]}), json.dumps({"language": "fr", "videos": []}), "[]"):
+            open(lb.passive_path(d, "es"), "w").write(bad)
+            x = st(s)
+            assert "can't be read" in x["passive"]["note"] and x["passive"]["totals"] is None, bad
+            assert x["totals"]["all"]["minutes"] == 18 and not x["error"]
+        quick(s, title="Another", minutes=5)
+        assert st(s)["totals"]["all"]["minutes"] == 23 and open(lb.passive_path(d, "es")).read() == "[]"
+
+
+def test_each_language_has_its_own_passive_file_and_logbook_never_writes_it():
+    with tempfile.TemporaryDirectory() as d:
+        s = settings(d)
+        write_passive(d, [vid("2026-11-26", 40, "aaaaaaaaaaa")])
+        write_passive(d, [vid("2026-11-26", 7, "bbbbbbbbbbb")], lang="fr")
+        before = open(lb.passive_path(d, "es")).read()
+        quick(s, link="https://www.youtube.com/watch?v=bbbbbbbbbbb")                     # logged in Spanish, watched in French
+        assert st(s)["passive"]["totals"]["all"] == 40 and st(s, lang="fr")["passive"]["totals"]["all"] == 7
+        assert open(lb.passive_path(d, "es")).read() == before
+
+
+def test_summary_carries_passive_numbers_and_nothing_else_about_them():
+    with tempfile.TemporaryDirectory() as d:
+        s = settings(d)
+        write_passive(d, [vid("2026-11-26", 40, "aaaaaaaaaaa", "Un título privado"), vid("2026-11-24", 30, "ccccccccccc"),
+                          vid("2026-11-18", 60, "ddddddddddd")])
+        quick(s)
+        text = open(lb.summary_path(d, "es"), encoding="utf-8").read()
+        x = json.loads(text)
+        assert x["passive"] == {"this_week": {"minutes": 70, "hours": 1.2, "days": [{"date": "2026-11-24", "minutes": 30},
+                                                                                     {"date": "2026-11-26", "minutes": 40}]},
+                                "last_week": {"minutes": 60, "hours": 1.0}, "this_month": {"minutes": 130, "hours": 2.2},
+                                "all_time": {"minutes": 130, "hours": 2.2}}
+        assert x["format"] == 1 and x["all_time"]["minutes"] == 18
+        assert "aaaaaaaaaaa" not in text and "privado" not in text
+
+
 def test_milestone_steps():
     assert lb.steps_upto(260, lb.HOUR_STEPS) == [10, 25, 50, 100, 200] and lb.next_step(100, lb.HOUR_STEPS) == 200
     assert lb.next_step(0, lb.HOUR_STEPS) == 10 and lb.next_step(1200, lb.WORD_STEPS) == 1500

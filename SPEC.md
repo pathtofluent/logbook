@@ -1,10 +1,10 @@
 ---
 project: Logbook
-status: 0.5.0 built, awaiting my test
+status: 0.6.0 built, awaiting my test
 owner: PathToFluent
 type: Python script with a browser page
 created: 2026-11-26
-updated: 2026-12-20
+updated: 2026-12-23
 ---
 
 # PathToFluent Logbook
@@ -77,7 +77,16 @@ I want one place that records the time I spend with a language (shows, Pimsleur 
 14. Logbook never writes to the stats file, and Waypoint never writes to the log. Either tool works without the other.
 14a. Time spent on Anki reviews is not counted as hours. Card numbers are shown beside the hours, not added to them.
 
-**Totals**
+**Passive immersion**
+14b. Passive immersion is listening I had on in the background. Logbook reads it from a file, `passive_immersion-<language>.json` in the data folder, that something else writes from my watch history. Logbook never writes that file, never signs in to anything and never reads my watch history itself.
+14c. The file lists videos: the date, the YouTube id, a title and the minutes. Each line is checked: a real date, minutes from 1 to 1,440. A line dated after today is ignored. A video listed twice on one day counts once, the later line.
+14d. A video I logged myself is left out of passive time, on every date. "Logged myself" means its YouTube link is on a single entry, on a show, course or book, or written in a note. If I remove that entry, the video counts as passive again. Nothing in the file is changed either way.
+14e. The page has two sections of totals: "Active Immersion" for the time I logged myself (rules 15 to 18), and "Passive Immersion". Passive time is totalled by itself there: this week, this month and all time, with a line per day showing how many videos counted and how many were left out. It is never added to my hours, and never counts toward the streak, the hours milestones or the History list.
+14f. One day holds at most 24 hours of passive time.
+14g. With no file, the page looks exactly as it did before. With a damaged file, or one written for another language, Logbook says so under Passive Immersion and carries on with the time I logged. The log is not affected.
+14h. The summary file carries the passive numbers only: minutes and hours for this week (with a line per day), last week, this month and all time. No titles, no ids, no links.
+
+**Totals (shown as Active Immersion)**
 15. The page shows hours for this week, this month and all time, in total and by type. Time logged against parts and one-offs both count, each on its own date.
 15a. Each item shows how many of its parts are ticked, its own total time, and a progress bar. Items in progress are listed first, most recently worked on at the top.
 15b. A History list shows everything logged, newest first.
@@ -129,11 +138,15 @@ I want one place that records the time I spend with a language (shows, Pimsleur 
 | 20 | I untick a lesson | It is open again and keeps its time. A finished course is in progress again and its milestone is removed. |
 | 21 | I open a log written by 0.4.1 holding "Pimsleur Level 1 Lesson 4", "Salvador S01E01" and a YouTube video | A course "Pimsleur Level 1" with "Lesson 4" ticked, a show "Salvador" with "S01E01" ticked, and the video as a single entry. All-time minutes are unchanged. The old file is in `backups/` as `logbook-es-before-0.5.0.json`. |
 | 22 | I find the show "Lupin" and choose it | The title, the type and every episode fill in, each ending with its length. Nothing is saved until I press Save. |
+| 23 | The passive file lists two videos today, 40 and 25 min, and I have logged 18 min myself | Active Immersion still shows 18 min and a streak of 1. Passive Immersion shows 1 h 5 min this week. No milestone is recorded for it. |
+| 24 | I then log the 40-minute video in Quick log with its link | Passive time today drops to 25 min, with 1 video left out. My own hours rise by what I typed. |
+| 25 | I delete that entry | Passive time today is 1 h 5 min again. |
+| 26 | The passive file is damaged | A short note under Passive Immersion says it can't be read. Everything I logged is shown as usual and can still be changed. |
 
 ## 5. Not doing
 - No posting to X or anywhere else. No accounts, no passwords, no keys.
 - No reading of Anki's collection or database.
-- No timers or automatic tracking of what I watch. I log it myself.
+- No timers, and Logbook itself never tracks what I watch. Time I log is typed by me. Passive immersion is the one exception, and it arrives in a file written outside Logbook (rule 14b).
 - No signing in to Netflix or any other service, and no reading of my browser's logins.
 - No Netflix history import in the first version.
 - No logging from my phone for now. Everything is done on my Mac.
@@ -141,7 +154,7 @@ I want one place that records the time I spend with a language (shows, Pimsleur 
 - No charts in the first version. Numbers first.
 
 ## 6. Inputs and outputs
-- **Reads:** `logbook-es.json` (one file per language: items with their parts and the time logged against each, one-offs, milestones); `waypoint_stats.json` (written by Waypoint, optional).
+- **Reads:** `logbook-es.json` (one file per language: items with their parts and the time logged against each, one-offs, milestones); `waypoint_stats.json` (written by Waypoint, optional); `passive_immersion-es.json` (one per language, written outside Logbook, optional).
 - **Writes:** `logbook-es.json`; `logbook_summary-es.json` (for the agent); `logbook_summary_used-es.json` (the "last used" marker, only when asked); `backups/logbook-es-<date-time>.json`; `backups/logbook-es-before-0.5.0.json` (once, when an older log is brought forward).
 - **Folder:** one data folder that I choose the first time I run it and can change in settings. Nothing is hard-coded. I'll start with my existing hand-off folder.
 - **Settings I can change:** data folder; where the Waypoint stats file is; languages; the type list; TMDB key (optional); link lookups on or off; the milestone steps; the day the week starts.
@@ -196,6 +209,15 @@ I want one place that records the time I spend with a language (shows, Pimsleur 
 | The summary file keeps every key it had and its `format` 1 | Anything that already reads it keeps working. |
 | Episodes from TMDB are named "S01E02 Title (52 min)"; a title that is only "Episode 2" is left out | The season and number sort and stay unique; the length fills the minutes box. |
 | The page remembers the language used last | I open it and it is where I left it. |
+| Passive immersion is kept apart from my hours and shown as its own total (23 December 2026) | I chose this. Hours, the streak and the milestones keep meaning time I gave my attention to. |
+| Passive time comes in through a file Logbook only reads | The same arrangement as Waypoint's numbers. Logbook stays offline and never touches a login, and whatever writes the file never touches my log. |
+| A video I logged myself is matched by its YouTube id and left out when the page is drawn, not when the file is written | Logging a video later takes it out of passive time with nothing to redo, and un-logging puts it back. |
+| A logged video is left out on every date, not only the day I logged it | A watch history keeps one line per video, so the date there and the date I logged can differ. |
+| A link written in a note counts as logging the video | Episodes have no link box of their own; the note is where a link against an episode goes. |
+| The two sections are headed "Active Immersion" and "Passive Immersion" (23 December 2026) | I chose the names. They say what each number is without a note. |
+| Passive days are listed under their own total, not in History | History is what I typed and can edit. |
+| A damaged passive file hides the passive total and nothing else | Same rule as the card numbers file. |
+| The summary's `passive` key is new and its `format` stays 1 | Nothing that reads the summary today breaks. |
 | Weekly draft reaches me Sunday 6pm local time; the approved post goes out Monday 9am US Eastern | The week closes Sunday; Monday morning is a reasonable first slot. Revisit after two months of X analytics. |
 
 ## 9. Open questions
@@ -209,6 +231,7 @@ I want one place that records the time I spend with a language (shows, Pimsleur 
 - [x] **Stage 4:** Milestones and `logbook_summary.json`.
 - [x] **Stage 5:** The tutor agent's weekly routine: read the summary, draft a post, send it to me for approval.
 - [x] **Stage 6:** Version 0.5.0. Shows, courses and books as checklists; Log and Done on each part; older logs brought forward; languages added in Settings; shows from TMDB, audiobooks from Audible, podcast links.
+- [x] **Stage 7:** Version 0.6.0. Passive immersion read from a file, totalled apart from logged hours, with videos I logged myself left out.
 - [ ] **Later:** charts; Netflix history import; logging from my phone; Trailblazer adds an entry suggestion for each episode it builds.
 
 ## 11. How to check it works
@@ -229,6 +252,7 @@ I want one place that records the time I spend with a language (shows, Pimsleur 
 - When done, update: status, the stage checkboxes, "Decisions made", and the log.
 
 ## 13. Log
+- 2026-12-23: 0.6.0 built. Passive immersion is read from `passive_immersion-<language>.json` and shown in its own Passive Immersion section, with the old Totals section renamed Active Immersion; a video whose link I logged is left out; nothing passive reaches my hours, streak or milestones. 47 tests pass (8 new, examples 23 to 26). The Totals section was checked in a headless browser on made-up data. Not yet run by me, and no real passive file has been written yet, so the numbers have only been seen with invented videos.
 - 2026-12-20: 0.5.0 built. Shows, courses and books are checklists; Log records time against a part without ticking it; older logs are brought forward and the old file kept. 39 tests pass. Checked in a browser on a copy of my Spanish log: the six entries came through as one course, one show and four single entries with the same 6 h 55 min; added a course, pressed Log then Done, changed and removed a stretch, unticked, continued the migrated course from Lesson 5, added French and switched back. Not yet run by me. Not tried: Find show against TMDB itself (stand-in answers only), Find audiobook and the podcast link on the page, my real data folder, a phone. The weekly post job and the X account were closed on 29 November 2026; rules 21a and 22 are kept for the record.
 - 2026-11-26: Stage 5 set up: a scheduled task drafts the weekly post on Sundays, sends two versions for approval, posts the approved one and writes the marker. Logbook 0.4.1 (UTC stamps). The first real run is the test; nothing about the routine has run yet.
 - 2026-11-26: Stage 4 built, version 0.4.0: milestones (hours, known words, finished shows and courses), the Milestones section, `logbook_summary-es.json`, the last-used marker, and the `--summary` / `--mark-used` commands. 39 tests pass (adds examples 8 and 9). Page checked in a headless browser. Not yet run on my Mac. Next: stage 5, the weekly draft routine.

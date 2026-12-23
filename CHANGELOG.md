@@ -2,11 +2,25 @@
 
 ## Known gaps
 - The page has been checked in a desktop browser on a copy of a real log. It is not built for a phone.
+- Passive immersion has only been tried with a made-up file. Logbook does not make that file; the minutes in it are whatever its writer estimated.
+- A video counts as logged by you only if its YouTube link is on the entry, on the item, or in a note. One logged by title alone is not recognised.
 - Find show has only been run against stand-in answers, not against TMDB itself.
 - Bringing an older log forward guesses the show or course from the title. "Blade Runner 2049" is left alone, but a course called "French 101" would become part "101" of "French". The file as it was is kept, and a part or title can be renamed afterwards.
 - A show found on TMDB is capped at 500 episodes.
 - The order of parts cannot be changed by dragging. Edit the list of parts still to do instead.
 - A podcast lookup reaches only a show's latest hundred or so episodes. An audiobook lookup by title searches Audible's US catalogue; for a book from another country's site, paste its link.
+
+## 0.6.0 - 2026-12-23
+Added
+- **Passive Immersion.** If a file called `passive_immersion-<language>.json` is in your data folder, Logbook shows background listening in a section of its own: this week, this month, all time, and a line per day.
+- Passive time is kept apart. It is not added to your hours and does not count toward the streak or the milestones.
+- A video you logged yourself, with its YouTube link on the entry, on the item or in a note, is left out of passive time. Remove the entry and it counts again.
+- The summary file has a new `passive` key with the same numbers. Everything else in it is unchanged.
+
+Changed
+- The Totals section is now headed "Active Immersion". Its numbers are the same.
+
+Without the file, nothing else looks different. Logbook only reads it; see the README for its shape.
 
 ## 0.5.0 - 2026-12-20
 Rebuilt around a simpler idea: a show, course or book with its parts as a checklist.

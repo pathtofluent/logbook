@@ -4,7 +4,7 @@ Keep a log of the time you spend with a language. Add the show, course or book y
 
 Part of the [PathToFluent](https://github.com/pathtofluent) tools. It works on its own.
 
-## What it does today (0.5.0)
+## What it does today (0.6.0)
 
 - **Shows, courses and books**: add one with its title and how many parts it has. Logbook lists them as "Lesson 1" to "Lesson 30", "Day 1" to "Day 100", or whatever you call them. You can type the names yourself instead.
 - **Done** ticks a part: type the minutes and press Done. The next part is offered straight away, with your usual minutes filled in. If a part's name ends with a length, as in "S01E02 (52 min)", that is filled in instead.
@@ -16,8 +16,9 @@ Part of the [PathToFluent](https://github.com/pathtofluent) tools. It works on i
 - **Quick log** for one-offs: a single video, a podcast episode, a conversation. Paste a YouTube or Apple Podcasts episode link and the title and length fill in. Type "Show name S01E02" and the length fills in from TMDB, if you have added a key.
 - **One log per language**, with a switch at the top of the page. Add a language in Settings. Each has its own totals, streak and milestones.
 - **Card numbers** from PathToFluent Waypoint, if you use it: known words and how they changed over 7 and 30 days, words being learned, cards studied, cards waiting. Logbook only reads Waypoint's `waypoint_stats.json`; it never opens Anki.
-- **Totals** for this week, this month and all time, by type, plus your streak.
+- **Active Immersion**: the time you logged yourself, for this week, this month and all time, by type, plus your streak.
 - **Milestones**: hours (10, 25, 50, 100, then every 100), known words (100, 250, 500, 1,000, then every 500), and each show, course or book you finish. Each is recorded once and dated the day you passed it.
+- **Passive Immersion**: background listening, read from a file you or a script supply, shown in a section of its own and never mixed into your hours. See below.
 - **History**: everything you have logged, newest first.
 - One plain file per language (`logbook-es.json`) in a folder you choose. You can read it and back it up yourself.
 - A backup of the previous version before every save. The last 10 are kept.
@@ -50,9 +51,27 @@ python3 logbook.py --mark-used --folder /path/to/your/folder   # note that it wa
 
 The marker is `logbook_summary_used-es.json`, holding `{"used": "2026-11-29T23:50:00"}` in UTC. A script may write that file itself.
 
+## Passive immersion
+
+Time with a video on in the background is worth counting, but it is not the same as an hour you paid attention to. Logbook keeps the two apart.
+
+Put a file called `passive_immersion-es.json` (one per language) in your data folder:
+
+```
+{"format": 1, "language": "es", "videos": [
+  {"date": "2026-12-23", "id": "abcdefghijk", "title": "Any title", "minutes": 42}
+]}
+```
+
+- `date` is the day it played, `minutes` a whole number from 1 to 1,440, `id` the YouTube video id (leave it empty for anything else). `title` is for your own reading; Logbook does not show it.
+- Logbook only reads this file. It does not look at your watch history and does not sign in to anything; how the file gets written is up to you.
+- A "Passive Immersion" section appears under "Active Immersion", with a line per day. It is not added to your hours and does not count toward your streak or milestones.
+- A video you logged yourself is left out: paste its YouTube link in Quick log, on the show or course, or in the note when you log time against an episode. That marks it as watched properly, and it no longer counts as passive.
+- Lines dated in the future are ignored. A video listed twice on one day counts once. If the file is damaged, Logbook says so and carries on.
+
 ## Privacy
 
-Your log stays on your computer. Logbook has no accounts and only answers requests from your own machine.
+Your log stays on your computer. The passive immersion file is read from your data folder and nothing in it is sent anywhere. Logbook has no accounts and only answers requests from your own machine.
 
 The only time it goes online is a lookup you trigger: it fetches the public YouTube page for a link you paste, asks Apple's public catalogue about a podcast episode whose link you paste, asks Audible's public catalogue for a book you name, or asks TMDB about a show you name. Each sends only the title, link code or show number involved; TMDB is also sent your own key. It never signs in to anything and never reads your browser's logins. You can turn lookups off in Settings.
 
