@@ -21,8 +21,8 @@ from urllib.parse import urlparse, parse_qs, urlencode
 APP, VERSION = "PathToFluent Logbook", "0.7.0"
 FORMAT = 2
 TOKEN = secrets.token_urlsafe(16)
-TYPES = ["show", "course", "book", "podcast", "reading", "conversation", "other"]
-WORDS = {"show": "Episode", "course": "Lesson", "book": "Chapter", "podcast": "Episode", "reading": "Chapter",
+TYPES = ["show", "film", "course", "book", "podcast", "reading", "conversation", "other"]
+WORDS = {"show": "Episode", "film": "Part", "course": "Lesson", "book": "Chapter", "podcast": "Episode", "reading": "Chapter",
          "conversation": "Session", "other": "Part"}     # what a part is called, until you say otherwise
 MAX_MINUTES = 1440
 MAX_PARTS = 500
@@ -1302,7 +1302,7 @@ def lookup_film(text, key, get=http_get):
     title, minutes, year = film_details(found[0]["code"][1:], key, get)
     if not minutes:
         raise ValueError("TMDB has no running time for that film. You can type it yourself.")
-    return {"source": "TMDB", "minutes": minutes, "type": "show",
+    return {"source": "TMDB", "minutes": minutes, "type": "film",
             "show": (title or found[0]["title"]) + (" (%s)" % year if year else "")}
 
 
@@ -1322,7 +1322,7 @@ def lookup_show(text, settings, get=http_get, code=""):
             title, minutes, _ = film_details(code[1:], key, get)
             if not title:
                 raise ValueError(SHOW_FAILED % "TMDB has no film there")
-            return {"source": "TMDB", "type": "show", "title": title, "parts": ["Film" + (" (%d min)" % minutes if minutes else "")],
+            return {"source": "TMDB", "type": "film", "title": title, "parts": ["Film" + (" (%d min)" % minutes if minutes else "")],
                     "minutes": minutes, "seasons": 0, "film": True, "link": "https://www.themoviedb.org/movie/%s" % code[1:]}
         show = tmdb_get("/tv/%s" % code, {}, key, get)
         if not show.get("name"):

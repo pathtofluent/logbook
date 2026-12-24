@@ -10,7 +10,7 @@ Part of the [PathToFluent](https://github.com/pathtofluent) tools. It works on i
 - **Done** ticks a part: type the minutes and press Done. The next part is offered straight away, with your usual minutes filled in. If a part's name ends with a length, as in "S01E02 (52 min)", that is filled in instead.
 - **Log** records time against a part you have not finished. The time counts on the day you enter, and the part stays open. Done later adds the last of the time and ticks it; leave the minutes empty if there is no more to add.
 - Every stretch of time you logged can be changed or removed by itself. Unticking a part keeps its time.
-- **Find show or film**: with a free TMDB key in Settings, type a show's name and Logbook fills in every episode, season by season, with its length. A film fills in as a single part with its length.
+- **Find show or film**: with a free TMDB key in Settings, type a show's name and Logbook fills in every episode, season by season, with its length. A film fills in as a single part with its length, under the type Film.
 - **Find audiobook**: type a title or paste an Audible link and the chapters fill in with their lengths. No login and no key.
 - Each item shows how far through you are, its total time and a progress bar. Ticking the last part finishes it.
 - **Quick log** for one-offs: a single video, a podcast episode, a conversation. Paste a YouTube or Apple Podcasts episode link and the title and length fill in. Type "Show name S01E02", or a film's title, press Look up, and the length fills in from TMDB, if you have added a key.

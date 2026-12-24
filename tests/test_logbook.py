@@ -125,7 +125,7 @@ def test_item_checks():
         assert raises(lambda: add(s, "lupin", "show", 5), "already have")
         add(s, "Lupin", "book", 5)                       # same title, another type
         assert raises(lambda: add(s, "", "show", 5), "title")
-        assert raises(lambda: add(s, "X", "film", 5), "type")
+        assert raises(lambda: add(s, "X", "opera", 5), "type")
         assert raises(lambda: add(s, "X", "show", 0), "how many")
         assert raises(lambda: add(s, "X", "show", 501), "how many")
         assert raises(lambda: add(s, "X", "show", None, parts="a\nA"), "both called")
@@ -801,7 +801,7 @@ def test_a_film_is_found_by_its_title_in_quick_log_and_in_find_show():
     calls = []
     s = settings("x", tmdb_key="k" * 32)
     r = lb.lookup("  el silencio de la   ciudad blanca ", s, fake_tmdb(calls))               # a plain title is taken for a film
-    assert r == {"source": "TMDB", "minutes": 110, "type": "show", "show": "El silencio de la ciudad blanca (2019)"}
+    assert r == {"source": "TMDB", "minutes": 110, "type": "film", "show": "El silencio de la ciudad blanca (2019)"}
     assert all(u.startswith("https://api.themoviedb.org/3/") for u, _ in calls) and "/search/movie?" in calls[0][0]
     assert raises(lambda: lb.lookup("nothing here", s, fake_tmdb([])), "know a film")
     assert raises(lambda: lb.lookup("el silencio de la ciudad blanca", settings("x")), "add a tmdb key")
@@ -815,7 +815,7 @@ def test_a_film_is_found_by_its_title_in_quick_log_and_in_find_show():
     r = lb.lookup_show("lupin", s, fake_tmdb([]))                                             # series first, then films
     assert [c["kind"] for c in r["choices"]] == ["series", "series", "film", "film"]
     r = lb.lookup_show("", s, fake_tmdb([]), code="m542917")
-    assert r == {"source": "TMDB", "type": "show", "title": "El silencio de la ciudad blanca", "parts": ["Film (110 min)"], "minutes": 110,
+    assert r == {"source": "TMDB", "type": "film", "title": "El silencio de la ciudad blanca", "parts": ["Film (110 min)"], "minutes": 110,
                  "seasons": 0, "film": True, "link": "https://www.themoviedb.org/movie/542917"}
     assert lb.clean_names(r["parts"]) == r["parts"] and lb.name_minutes(r["parts"][0]) == 110
     r = lb.lookup_show("", s, fake_tmdb([]), code="m7")                                       # no running time: still one part
@@ -824,6 +824,14 @@ def test_a_film_is_found_by_its_title_in_quick_log_and_in_find_show():
     assert raises(lambda: lb.lookup_show("nothing here", s, fake_tmdb([])), "show or film")
     assert raises(lambda: lb.lookup_show("", s, fake_tmdb([]), code="mm7"), "not a show")
     assert raises(lambda: lb.lookup_show("", s, fake_tmdb([]), code="m999"), "404")
+
+    with tempfile.TemporaryDirectory() as d:                                                  # Film is a type of its own, in both places
+        s = settings(d)
+        assert "film" in lb.TYPES and lb.WORDS["film"] and "film" not in lb.SERIES_TYPES
+        do(s, lambda l: lb.oneoff_add(l, {"title": "El silencio de la ciudad blanca", "type": "film", "minutes": 110, "date": TODAY.isoformat()}, TODAY))
+        do(s, lambda l: lb.item_add(l, {"title": "Blade Runner 2049", "type": "film", "parts": ["Film (160 min)"]}))
+        x = lb.state(s, "es", TODAY)
+        assert x["totals"]["all"]["by_type"] == {"film": 110} and [i["type"] for i in x["items"]] == ["film"]
 
 
 if __name__ == "__main__":
