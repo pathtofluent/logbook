@@ -690,7 +690,22 @@ def test_youtube_link_fills_title_and_duration_and_a_failure_is_plain():
 def fake_tmdb(calls):
     def get(url, headers=None):
         calls.append((url, headers))
+        if "/search/movie" in url:
+            if "nothing" in url:
+                return json.dumps({"results": []})
+            if "norun" in url:
+                return json.dumps({"results": [{"id": 7, "title": "Lupin"}]})
+            return json.dumps({"results": [{"id": 542917, "title": "Twin Murders: The Silence of the White City",
+                                            "original_title": "El silencio de la ciudad blanca", "release_date": "2019-10-25"},
+                                           {"id": 7, "title": "Lupin", "original_title": "Lupin", "release_date": ""}, {"title": "no id"}]})
+        if url.split("?")[0].endswith("/movie/542917"):
+            return json.dumps({"title": "Twin Murders: The Silence of the White City", "original_title": "El silencio de la ciudad blanca",
+                               "runtime": 110, "release_date": "2019-10-25"})
+        if url.split("?")[0].endswith("/movie/7"):
+            return json.dumps({"title": "Lupin", "runtime": 0})
         if "/search/tv" in url:
+            if "silencio" in url or "nothing" in url:
+                return json.dumps({"results": []})
             return json.dumps({"results": [{"id": 96677, "name": "Lupin", "original_name": "Lupin", "first_air_date": "2021-01-08"},
                                            {"id": 31, "name": "Lupin the Third", "original_name": "ルパン三世", "first_air_date": "1971-10-24"},
                                            {"name": "no id"}]})
@@ -724,7 +739,7 @@ def test_episode_length_from_tmdb_and_the_key_stays_out_of_the_address_when_it_i
 def test_a_show_is_found_with_its_episodes_season_by_season():
     s = settings("x", tmdb_key="k" * 32)
     r = lb.lookup_show("lupin", s, fake_tmdb([]))
-    assert [(c["code"], c["title"], c["by"], c["also"]) for c in r["choices"]] == [("96677", "Lupin", "2021", ""), ("31", "Lupin the Third", "1971", "ルパン三世")]
+    assert [(c["code"], c["title"], c["by"], c["also"]) for c in r["choices"][:2]] == [("96677", "Lupin", "2021", ""), ("31", "Lupin the Third", "1971", "ルパン三世")]
     r = lb.lookup_show("", s, fake_tmdb([]), code="96677")
     assert r["parts"] == ["S01E01 Chapter 1 (47 min)", "S01E02", "S02E01 Chapter 6 (43 min)"]      # specials left out, seasons in order
     assert (r["title"], r["type"], r["minutes"], r["seasons"], r["source"]) == ("Lupin", "show", 90, 2, "TMDB")
@@ -780,6 +795,35 @@ def test_command_line_brings_an_older_log_forward():
         assert r.returncode == 0, r.stdout + r.stderr
         assert json.load(open(lb.log_path(d, "es")))["format"] == 2 and os.path.exists(lb.kept_copy(d, "es"))
         assert json.load(open(lb.summary_path(d, "es")))["all_time"]["minutes"] == 474
+
+
+def test_a_film_is_found_by_its_title_in_quick_log_and_in_find_show():
+    calls = []
+    s = settings("x", tmdb_key="k" * 32)
+    r = lb.lookup("  el silencio de la   ciudad blanca ", s, fake_tmdb(calls))               # a plain title is taken for a film
+    assert r == {"source": "TMDB", "minutes": 110, "type": "show", "show": "El silencio de la ciudad blanca (2019)"}
+    assert all(u.startswith("https://api.themoviedb.org/3/") for u, _ in calls) and "/search/movie?" in calls[0][0]
+    assert raises(lambda: lb.lookup("nothing here", s, fake_tmdb([])), "know a film")
+    assert raises(lambda: lb.lookup("el silencio de la ciudad blanca", settings("x")), "add a tmdb key")
+    assert raises(lambda: lb.lookup("https://example.com/film", s, fake_tmdb([])), "can look up")   # a stray link is never sent on
+    assert raises(lambda: lb.lookup("x", s, fake_tmdb([])), "can look up")
+    assert lb.lookup("Lupin S01E02", s, fake_tmdb([]))["minutes"] == 52                      # an episode is still an episode
+
+    r = lb.lookup_show("el silencio de la ciudad blanca", s, fake_tmdb([]))                   # no series by that name: films only
+    assert [(c["code"], c["kind"], c["title"], c["also"], c["by"]) for c in r["choices"]] == [
+        ("m542917", "film", "Twin Murders: The Silence of the White City", "El silencio de la ciudad blanca", "2019"), ("m7", "film", "Lupin", "", "")]
+    r = lb.lookup_show("lupin", s, fake_tmdb([]))                                             # series first, then films
+    assert [c["kind"] for c in r["choices"]] == ["series", "series", "film", "film"]
+    r = lb.lookup_show("", s, fake_tmdb([]), code="m542917")
+    assert r == {"source": "TMDB", "type": "show", "title": "El silencio de la ciudad blanca", "parts": ["Film (110 min)"], "minutes": 110,
+                 "seasons": 0, "film": True, "link": "https://www.themoviedb.org/movie/542917"}
+    assert lb.clean_names(r["parts"]) == r["parts"] and lb.name_minutes(r["parts"][0]) == 110
+    r = lb.lookup_show("", s, fake_tmdb([]), code="m7")                                       # no running time: still one part
+    assert r["parts"] == ["Film"] and r["minutes"] == 0 and r["title"] == "Lupin"
+    assert raises(lambda: lb.lookup("norun", s, fake_tmdb([])), "no running time")            # the film found has none
+    assert raises(lambda: lb.lookup_show("nothing here", s, fake_tmdb([])), "show or film")
+    assert raises(lambda: lb.lookup_show("", s, fake_tmdb([]), code="mm7"), "not a show")
+    assert raises(lambda: lb.lookup_show("", s, fake_tmdb([]), code="m999"), "404")
 
 
 if __name__ == "__main__":

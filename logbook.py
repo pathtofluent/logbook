@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.parse
 from urllib.parse import urlparse, parse_qs, urlencode
 
-APP, VERSION = "PathToFluent Logbook", "0.6.0"
+APP, VERSION = "PathToFluent Logbook", "0.7.0"
 FORMAT = 2
 TOKEN = secrets.token_urlsafe(16)
 TYPES = ["show", "course", "book", "podcast", "reading", "conversation", "other"]
@@ -1274,16 +1274,56 @@ def episode_names(seasons):
     return names, minutes
 
 
+def film_choices(text, key, get=http_get):
+    """Films TMDB knows by that name, shaped like lookup_show's choices. A film's code starts with 'm'."""
+    out = []
+    for r in tmdb_get("/search/movie", {"query": text}, key, get).get("results") or []:
+        if isinstance(r, dict) and is_minutes(r.get("id")) and r.get("title"):
+            other = r.get("original_title") if r.get("original_title") != r.get("title") else ""
+            out.append({"code": "m%d" % r["id"], "title": str(r["title"]), "by": str(r.get("release_date") or "")[:4],
+                        "read_by": "", "also": str(other or ""), "minutes": 0, "kind": "film"})
+    return out
+
+
+def film_details(number, key, get=http_get):
+    """A film's title in its own language, its running time (0 if TMDB has none) and its year."""
+    film = tmdb_get("/movie/%d" % int(number), {}, key, get)
+    rt = film.get("runtime")
+    title = " ".join(str(film.get("original_title") or film.get("title") or "").split())[:200]
+    return title, (min(MAX_MINUTES, rt) if is_minutes(rt) and rt > 0 else 0), str(film.get("release_date") or "")[:4]
+
+
+def lookup_film(text, key, get=http_get):
+    """A film's running time from its title. The first film TMDB offers is used, and the answer names it."""
+    found = film_choices(text, key, get)
+    if not found:
+        raise ValueError("TMDB doesn't know a film called \"%s\". For an episode, write it like \"Show name S01E02\". "
+                         "Otherwise type the duration yourself." % text)
+    title, minutes, year = film_details(found[0]["code"][1:], key, get)
+    if not minutes:
+        raise ValueError("TMDB has no running time for that film. You can type it yourself.")
+    return {"source": "TMDB", "minutes": minutes, "type": "show",
+            "show": (title or found[0]["title"]) + (" (%s)" % year if year else "")}
+
+
 def lookup_show(text, settings, get=http_get, code=""):
-    """A show's name gives shows to choose from. A chosen show gives its episodes, season by season, with their lengths."""
+    """A name gives shows and films to choose from. A chosen show gives its episodes, season by season, with their
+    lengths. A chosen film gives one part with its length."""
     if not settings.get("lookups", True):
         raise ValueError("Lookups are turned off in Settings.")
     key = settings.get("tmdb_key")
     if not key:
         raise ValueError("Add a TMDB key in Settings to look up a show's episodes.")
     if code:
-        if not re.match(r"^\d{1,10}$", str(code)):
+        code = str(code)
+        if not re.match(r"^m?\d{1,10}$", code):
             raise ValueError(SHOW_FAILED % "that is not a show")
+        if code.startswith("m"):
+            title, minutes, _ = film_details(code[1:], key, get)
+            if not title:
+                raise ValueError(SHOW_FAILED % "TMDB has no film there")
+            return {"source": "TMDB", "type": "show", "title": title, "parts": ["Film" + (" (%d min)" % minutes if minutes else "")],
+                    "minutes": minutes, "seasons": 0, "film": True, "link": "https://www.themoviedb.org/movie/%s" % code[1:]}
         show = tmdb_get("/tv/%s" % code, {}, key, get)
         if not show.get("name"):
             raise ValueError(SHOW_FAILED % "TMDB has no show there")
@@ -1296,22 +1336,23 @@ def lookup_show(text, settings, get=http_get, code=""):
                 "minutes": minutes, "seasons": len(numbers), "link": "https://www.themoviedb.org/tv/%s" % code}
     text = " ".join(str(text or "").split())[:300]
     if len(text) < 2:
-        raise ValueError("Type the show's name.")
+        raise ValueError("Type the show's or film's name.")
     found = tmdb_get("/search/tv", {"query": text}, key, get).get("results") or []
     choices = []
     for r in found:
         if isinstance(r, dict) and is_minutes(r.get("id")) and r.get("name"):
             other = r.get("original_name") if r.get("original_name") != r.get("name") else ""
             choices.append({"code": str(r["id"]), "title": str(r["name"]), "by": str(r.get("first_air_date") or "")[:4],
-                            "read_by": "", "also": str(other or ""), "minutes": 0})
+                            "read_by": "", "also": str(other or ""), "minutes": 0, "kind": "series"})
+    choices = choices[:5] + film_choices(text, key, get)[:3]
     if not choices:
-        raise ValueError("TMDB doesn't know a show called \"%s\". Check the spelling, or type the episodes yourself." % text)
-    return {"source": "TMDB", "choices": choices[:5]}
+        raise ValueError("TMDB doesn't know a show or film called \"%s\". Check the spelling, or type the episodes yourself." % text)
+    return {"source": "TMDB", "choices": choices}
 
 
 def lookup(text, settings, get=http_get):
-    """Fill in a duration from a YouTube link, an Apple Podcasts episode link, or a 'Show S01E02' title.
-    Never signs in to anything."""
+    """Fill in a duration from a YouTube link, an Apple Podcasts episode link, a 'Show S01E02' title,
+    or a film's title. Never signs in to anything."""
     if not settings.get("lookups", True):
         raise ValueError("Lookups are turned off in Settings.")
     text = str(text or "").strip()
@@ -1325,8 +1366,14 @@ def lookup(text, settings, get=http_get):
         if not settings.get("tmdb_key"):
             raise ValueError("Add a TMDB key in Settings to look up episode lengths.")
         return lookup_episode(text, settings["tmdb_key"], get)
-    raise ValueError("Logbook can look up YouTube links, Apple Podcasts episode links and titles like "
-                     "\"Show name S01E02\". For anything else, type the duration yourself.")
+    plain = " ".join(text.split())[:300]
+    if len(plain) >= 2 and not re.match(r"^\w+://", plain):
+        if not settings.get("tmdb_key"):
+            raise ValueError("Logbook can look up YouTube links and Apple Podcasts episode links. "
+                             "Add a TMDB key in Settings to look up an episode (\"Show name S01E02\") or a film by its title.")
+        return lookup_film(plain, settings["tmdb_key"], get)
+    raise ValueError("Logbook can look up YouTube links, Apple Podcasts episode links, titles like "
+                     "\"Show name S01E02\" and films by their title. For anything else, type the duration yourself.")
 
 
 # ───────────────────────────── actions ─────────────────────────────
@@ -1658,7 +1705,7 @@ dialog::backdrop{background:#0006}.dlg{padding:18px 20px}.places{display:flex;ga
 <div class="f"><label for="date">Date</label><input id="date" type="date"></div></div>
 <div class="row"><div class="f grow"><label for="note">Note (optional)</label><input id="note" maxlength="500"></div>
 <div class="f grow"><label for="link">Link (optional)</label><input id="link" maxlength="500" placeholder="https://"></div>
-<div class="f"><label>&nbsp;</label><button type="button" id="blook" title="Fill in the duration from a YouTube link, an Apple Podcasts episode link, or a title like Show name S01E02">Look up</button></div></div>
+<div class="f"><label>&nbsp;</label><button type="button" id="blook" title="Fill in the duration from a YouTube link, an Apple Podcasts episode link, a title like Show name S01E02, or a film's title">Look up</button></div></div>
 <div class="row"><button class="primary" id="save" type="submit">Add to log</button><button type="button" id="clear">Clear</button><button type="button" id="cancel" class="hide">Cancel</button>
 <span class="err" id="formerr" role="alert"></span><span class="mute" id="looknote" role="status"></span></div>
 </form></section>
@@ -1692,8 +1739,8 @@ dialog::backdrop{background:#0006}.dlg{padding:18px 20px}.places{display:flex;ga
 <div class="f"><label>&nbsp;</label><button id="ladd" type="button">Add</button></div><span class="mute" id="langlist"></span></div>
 <div class="row" style="justify-content:flex-end"><span class="err" id="seterr" style="flex:1"></span><button id="setsave" class="primary">Save</button><button id="setclose">Close</button></div></div></dialog>
 <dialog id="itemdlg"><div class="dlg"><b id="itemhead">Add a show, course or book</b>
-<div id="ifindbox" class="findbox"><div class="row" style="margin-top:0"><div class="f grow"><label for="ifind">Find it (optional): a show's name, or an audiobook's title or Audible link</label><input id="ifind" maxlength="300" placeholder="Lupin"></div>
-<div class="f"><label>&nbsp;</label><button id="ifindshow" type="button" title="Fill in the title and every episode from TMDB">Find show</button></div>
+<div id="ifindbox" class="findbox"><div class="row" style="margin-top:0"><div class="f grow"><label for="ifind">Find it (optional): a show's or film's name, or an audiobook's title or Audible link</label><input id="ifind" maxlength="300" placeholder="Lupin"></div>
+<div class="f"><label>&nbsp;</label><button id="ifindshow" type="button" title="Fill in the title and every episode, or a film and its length, from TMDB">Find show or film</button></div>
 <div class="f"><label>&nbsp;</label><button id="ifindgo" type="button" title="Fill in the title and chapters from Audible's public catalogue">Find audiobook</button></div></div>
 <div id="ifindlist"></div><span class="mute" id="ifindnote" role="status"></span></div>
 <div class="row"><div class="f grow"><label for="ititle">Title</label><input id="ititle" maxlength="200"></div>
@@ -1801,16 +1848,16 @@ function openItem(i){itemEditing=i?i.id:null;$("#itemhead").textContent=i?"Chang
   $("#iparts").value=i?i.parts.filter(p=>!p.done).map(p=>p.name).join("\n"):"";$("#ilink").value=i?i.link||"":"";$("#inote").value=i?i.note||"":"";$("#itemerr").textContent="";
   $("#ifindbox").classList.toggle("hide",!!i||!S.lookups);$("#ifind").value="";$("#ifindlist").replaceChildren();$("#ifindnote").textContent="";$("#itemdlg").showModal();$("#ititle").focus()}
 async function findIt(kind,q,code){const n=$("#ifindnote"),list=$("#ifindlist"),isShow=kind=="show";
-  if(!code&&!q.trim()){n.textContent=isShow?"Type the show's name.":"Type the book's title, or paste its Audible link.";return}
-  if(isShow&&!S.tmdb){n.textContent="Add a TMDB key in Settings to find a show's episodes.";return}
+  if(!code&&!q.trim()){n.textContent=isShow?"Type the show's or film's name.":"Type the book's title, or paste its Audible link.";return}
+  if(isShow&&!S.tmdb){n.textContent="Add a TMDB key in Settings to find a show's episodes or a film.";return}
   n.textContent="Looking it up…";list.replaceChildren();$("#itemerr").textContent="";
   try{const r=await api("/api/"+kind+"?"+(code?"code="+encodeURIComponent(code):"q="+encodeURIComponent(q.trim())));
     if(r.choices){n.textContent=r.choices.length==1?"One found.":r.choices.length+" found. Choose one.";
-      for(const b of r.choices){const row=el("div","pick"),t=el("div");t.append(el("b",null,b.title),el("div","mute",[b.also,b.by,b.read_by&&"read by "+b.read_by,b.minutes&&dur(b.minutes)].filter(Boolean).join(" · ")));
+      for(const b of r.choices){const row=el("div","pick"),t=el("div");t.append(el("b",null,b.title),el("div","mute",[b.kind=="film"&&"film",b.also,b.by,b.read_by&&"read by "+b.read_by,b.minutes&&dur(b.minutes)].filter(Boolean).join(" · ")));
         row.append(t,btn("Use this",()=>findIt(kind,"",b.code)));list.append(row)}
       return}
     $("#ititle").value=r.title;$("#itype").value=r.type;$("#iword").value=S.words[r.type];$("#icount").value="";$("#iparts").value=r.parts.join("\n");$("#ilink").value=r.link;$("#itemerr").textContent="";
-    n.textContent="Filled in from "+r.source+": "+r.parts.length+(isShow?" episodes in "+r.seasons+(r.seasons==1?" season":" seasons"):" chapters")+(r.minutes?", "+dur(r.minutes)+" in all":"")+". Change anything you like before you save."}
+    n.textContent=r.film?"Filled in from "+r.source+": a film"+(r.minutes?", "+dur(r.minutes):", with no running time on TMDB")+". Change anything you like before you save.":"Filled in from "+r.source+": "+r.parts.length+(isShow?" episodes in "+r.seasons+(r.seasons==1?" season":" seasons"):" chapters")+(r.minutes?", "+dur(r.minutes)+" in all":"")+". Change anything you like before you save."}
   catch(e){n.textContent=e.message}}
 $("#ifindgo").onclick=()=>findIt("book",$("#ifind").value);$("#ifindshow").onclick=()=>findIt("show",$("#ifind").value);
 $("#ifind").addEventListener("keydown",e=>{if(e.key=="Enter"){e.preventDefault();findIt($("#itype").value=="book"?"book":"show",$("#ifind").value)}});
@@ -1864,7 +1911,8 @@ $("#blook").onclick=()=>{const l=$("#link").value.trim(),t=$("#title").value.tri
   if(!S.lookups)return note("Lookups are turned off in Settings.");
   if(isYT(l))return find(l,true);if(isYT(t)){$("#title").value="";$("#link").value=t;return find(t,true)}
   if(isEp(t))return S.tmdb?find(t,true):note("Add a TMDB key in Settings to fill in episode lengths.");
-  note('Logbook can look up a YouTube link, an Apple Podcasts episode link, or a title written like "Show name S01E02".')};
+  if(t.length>1&&!/^\w+:\/\//.test(t))return S.tmdb?find(t,true):note("Add a TMDB key in Settings to look up a film's length.");
+  note('Logbook can look up a YouTube link, an Apple Podcasts episode link, a title written like "Show name S01E02", or a film by its title.')};
 $("#link").addEventListener("change",()=>{const v=$("#link").value.trim();if(S&&S.lookups&&!editing&&isYT(v))find(v,false)});
 function resetForm(){editing=null;note("");["#title","#minutes","#note","#link"].forEach(i=>$(i).value="");$("#date").value=S.today;
   $("#formtitle").textContent="Quick log";$("#save").textContent="Add to log";show("#cancel",false);$("#formerr").textContent=""}

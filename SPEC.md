@@ -1,6 +1,6 @@
 ---
 project: Logbook
-status: 0.6.0 built, awaiting my test
+status: 0.7.0 built, awaiting my test
 owner: PathToFluent
 type: Python script with a browser page
 created: 2026-11-26
@@ -58,12 +58,14 @@ I want one place that records the time I spend with a language (shows, Pimsleur 
 
 **Finding a show or a book**
 9. When adding an item I can type a show's name and press Find show. Logbook lists up to five matching shows from TMDB; choosing one fills in the title, the type and every episode, season by season, named like "S01E02 Its title (52 min)". Specials are left out. This needs my TMDB key.
+9c. The same button finds films. Up to three matching films are listed after the shows, each marked "film". Choosing one fills in the film's original title, its TMDB link and one part named "Film (110 min)".
 9a. Find audiobook does the same from Audible's public catalogue, by title or by Audible link, with no key.
 9b. Nothing is saved until I press Save, and I can change the list first. If a lookup fails, a short note says why and the form stays as I left it.
 
 **Durations from a link or a title**
 10a. If I paste a YouTube link, Logbook fills in the title and duration from the public page. No login is used.
 10b. If I type a show and episode in Quick log ("El crimen de Pazos S01E02"), Logbook looks up the episode's running time in TMDB, using the same free key as Scout. This is optional and off until I add a key.
+10f. If I type a film's title in Quick log and press Look up, Logbook fills in the running time of the first film TMDB offers by that name, and the note names the film and its year. Typing alone never starts this lookup; only the button does. Anything that looks like a link is never sent to TMDB.
 10e. If I paste an Apple Podcasts episode link, Logbook fills in the title (the show's name, then the episode's), the length and the type from Apple's public catalogue. No login and no key.
 10c. If a lookup fails or there is no internet, the form stays as I left it and I type the duration myself. A lookup never blocks saving.
 10d. Logbook never signs in to anything and never reads my browser's logins. A Netflix link is kept on the entry as a link only.
@@ -209,6 +211,9 @@ I want one place that records the time I spend with a language (shows, Pimsleur 
 | The summary file keeps every key it had and its `format` 1 | Anything that already reads it keeps working. |
 | Episodes from TMDB are named "S01E02 Title (52 min)"; a title that is only "Episode 2" is left out | The season and number sort and stay unique; the length fills the minutes box. |
 | The page remembers the language used last | I open it and it is where I left it. |
+| A film on my list is an item of type Show with one part, "Film" (23 December 2026) | Time can be logged against it over two sittings, and no new type is needed. |
+| A film is filled in under its original title; a series keeps the name TMDB gives it | The original title is the one I typed and the one on my drive. Series names are left as they were until I ask. |
+| A plain title in Quick log is looked up as a film only when I press Look up | Most one-off titles are not films, and a lookup on every title would be noise. |
 | Passive immersion is kept apart from my hours and shown as its own total (23 December 2026) | I chose this. Hours, the streak and the milestones keep meaning time I gave my attention to. |
 | Passive time comes in through a file Logbook only reads | The same arrangement as Waypoint's numbers. Logbook stays offline and never touches a login, and whatever writes the file never touches my log. |
 | A video I logged myself is matched by its YouTube id and left out when the page is drawn, not when the file is written | Logging a video later takes it out of passive time with nothing to redo, and un-logging puts it back. |
@@ -232,6 +237,7 @@ I want one place that records the time I spend with a language (shows, Pimsleur 
 - [x] **Stage 5:** The tutor agent's weekly routine: read the summary, draft a post, send it to me for approval.
 - [x] **Stage 6:** Version 0.5.0. Shows, courses and books as checklists; Log and Done on each part; older logs brought forward; languages added in Settings; shows from TMDB, audiobooks from Audible, podcast links.
 - [x] **Stage 7:** Version 0.6.0. Passive immersion read from a file, totalled apart from logged hours, with videos I logged myself left out.
+- [x] **Stage 8:** Version 0.7.0. Films found by title in Quick log and in Find show or film.
 - [ ] **Later:** charts; Netflix history import; logging from my phone; Trailblazer adds an entry suggestion for each episode it builds.
 
 ## 11. How to check it works
@@ -252,6 +258,7 @@ I want one place that records the time I spend with a language (shows, Pimsleur 
 - When done, update: status, the stage checkboxes, "Decisions made", and the log.
 
 ## 13. Log
+- 2026-12-23: 0.7.0 built. Films are found on TMDB by title, in Quick log (Look up) and in Find show or film; before this only series were asked for, so a film's title was refused. 48 tests pass. Run against TMDB itself from a trial copy with an empty data folder: one Spanish film filled in at 110 minutes in both places, and a series search listed its films after its series. Not tried: saving a found film to my real log.
 - 2026-12-23: 0.6.0 built. Passive immersion is read from `passive_immersion-<language>.json` and shown in its own Passive Immersion section, with the old Totals section renamed Active Immersion; a video whose link I logged is left out; nothing passive reaches my hours, streak or milestones. 47 tests pass (8 new, examples 23 to 26). The Totals section was checked in a headless browser on made-up data. Not yet run by me, and no real passive file has been written yet, so the numbers have only been seen with invented videos.
 - 2026-12-20: 0.5.0 built. Shows, courses and books are checklists; Log records time against a part without ticking it; older logs are brought forward and the old file kept. 39 tests pass. Checked in a browser on a copy of my Spanish log: the six entries came through as one course, one show and four single entries with the same 6 h 55 min; added a course, pressed Log then Done, changed and removed a stretch, unticked, continued the migrated course from Lesson 5, added French and switched back. Not yet run by me. Not tried: Find show against TMDB itself (stand-in answers only), Find audiobook and the podcast link on the page, my real data folder, a phone. The weekly post job and the X account were closed on 29 November 2026; rules 21a and 22 are kept for the record.
 - 2026-11-26: Stage 5 set up: a scheduled task drafts the weekly post on Sundays, sends two versions for approval, posts the approved one and writes the marker. Logbook 0.4.1 (UTC stamps). The first real run is the test; nothing about the routine has run yet.
