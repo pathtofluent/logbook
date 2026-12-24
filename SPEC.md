@@ -80,13 +80,17 @@ I want one place that records the time I spend with a language (shows, Pimsleur 
 14a. Time spent on Anki reviews is not counted as hours. Card numbers are shown beside the hours, not added to them.
 
 **Passive immersion**
-14b. Passive immersion is listening I had on in the background. Logbook reads it from a file, `passive_immersion-<language>.json` in the data folder, that something else writes from my watch history. Logbook never writes that file, never signs in to anything and never reads my watch history itself.
+14b. Passive immersion is listening I had on in the background. It comes from two places: entries I log with Passive ticked (rule 14i), and a file. Logbook reads the file, `passive_immersion-<language>.json` in the data folder, that something else writes from my watch history. Logbook never writes that file, never signs in to anything and never reads my watch history itself.
 14c. The file lists videos: the date, the YouTube id, a title and the minutes. Each line is checked: a real date, minutes from 1 to 1,440. A line dated after today is ignored. A video listed twice on one day counts once, the later line.
 14d. A video I logged myself is left out of passive time, on every date. "Logged myself" means its YouTube link is on a single entry, on a show, course or book, or written in a note. If I remove that entry, the video counts as passive again. Nothing in the file is changed either way.
-14e. The page has two sections of totals: "Active Immersion" for the time I logged myself (rules 15 to 18), and "Passive Immersion". Passive time is totalled by itself there: this week, this month and all time, with a line per day showing how many videos counted and how many were left out. It is never added to my hours, and never counts toward the streak, the hours milestones or the History list.
+14e. The page has two sections of totals: "Active Immersion" for the time I logged myself (rules 15 to 18), and "Passive Immersion". Passive time is totalled by itself there: this week, this month and all time, with a line per day showing how many videos counted, how many entries I logged as passive, and how many videos were left out. It is never added to my hours, and never counts toward the streak or the hours milestones. Only passive entries I typed appear in History, marked Passive.
 14f. One day holds at most 24 hours of passive time.
-14g. With no file, the page looks exactly as it did before. With a damaged file, or one written for another language, Logbook says so under Passive Immersion and carries on with the time I logged. The log is not affected.
-14h. The summary file carries the passive numbers only: minutes and hours for this week (with a line per day), last week, this month and all time. No titles, no ids, no links.
+14g. With no file and nothing logged as passive, there is no Passive Immersion section. With a damaged file, or one written for another language, Logbook says so under Passive Immersion and carries on with the time I logged, passive entries included. The log is not affected.
+14h. The summary file carries the passive numbers only: minutes and hours for this week (with a line per day), last week, this month and all time. No titles, no ids, no links. Passive entries I typed are in these numbers and nowhere else in the summary.
+14i. Quick log has a Passive tick box, and so does each episode, lesson or chapter beside its minutes. Ticked, the entry keeps its real type and is saved in my log like any other, but its minutes count as passive time on that day.
+14j. Passive time against a part never ticks it, does not start the item, and does not count as time already logged when I press Done with the minutes empty. The item shows its passive time apart from its own.
+14k. I can change a passive entry or remove it like any other. Unticking Passive on a single entry moves its time into my hours; ticking it moves it out.
+14l. A YouTube video that is in the file and that I also logged as passive, with its link, is counted once: from my entry. The file's line is left out (rule 14d).
 
 **Totals (shown as Active Immersion)**
 15. The page shows hours for this week, this month and all time, in total and by type. Time logged against parts and one-offs both count, each on its own date.
@@ -144,11 +148,14 @@ I want one place that records the time I spend with a language (shows, Pimsleur 
 | 24 | I then log the 40-minute video in Quick log with its link | Passive time today drops to 25 min, with 1 video left out. My own hours rise by what I typed. |
 | 25 | I delete that entry | Passive time today is 1 h 5 min again. |
 | 26 | The passive file is damaged | A short note under Passive Immersion says it can't be read. Everything I logged is shown as usual and can still be changed. |
+| 27 | With no passive file, I log a 45-minute podcast in Quick log with Passive ticked, having logged 18 min myself | Active Immersion still shows 18 min. Passive Immersion appears with 45 min this week. History lists the podcast as Podcast, marked Passive. |
+| 28 | I log 50 min against Episode 1 of a show with Passive ticked | The episode stays unticked and the show still reads "not started", with "50 min passive" beside it. My hours do not change. |
+| 29 | I edit the podcast from example 27 and untick Passive | Its 45 min move into Active Immersion and out of Passive Immersion. |
 
 ## 5. Not doing
 - No posting to X or anywhere else. No accounts, no passwords, no keys.
 - No reading of Anki's collection or database.
-- No timers, and Logbook itself never tracks what I watch. Time I log is typed by me. Passive immersion is the one exception, and it arrives in a file written outside Logbook (rule 14b).
+- No timers, and Logbook itself never tracks what I watch. Time I log is typed by me. Passive immersion from my watch history is the one exception, and it arrives in a file written outside Logbook (rule 14b).
 - No signing in to Netflix or any other service, and no reading of my browser's logins.
 - No Netflix history import in the first version.
 - No logging from my phone for now. Everything is done on my Mac.
@@ -216,12 +223,15 @@ I want one place that records the time I spend with a language (shows, Pimsleur 
 | A film is filled in under its original title; a series keeps the name TMDB gives it | The original title is the one I typed and the one on my drive. Series names are left as they were until I ask. |
 | A plain title in Quick log is looked up as a film only when I press Look up | Most one-off titles are not films, and a lookup on every title would be noise. |
 | Passive immersion is kept apart from my hours and shown as its own total (23 December 2026) | I chose this. Hours, the streak and the milestones keep meaning time I gave my attention to. |
-| Passive time comes in through a file Logbook only reads | The same arrangement as Waypoint's numbers. Logbook stays offline and never touches a login, and whatever writes the file never touches my log. |
+| Passive is a tick box on an entry, not a type (24 December 2026) | Type says what the thing is; passive says how I listened. A podcast in the background is still a podcast. |
+| Passive time against an episode never ticks it | I may want to watch it properly later. |
+| Passive entries are kept in the log with a `passive` mark; entries without the mark are active | Older logs need no change, and Logbook still never writes the passive file. |
+| Watch-history passive time comes in through a file Logbook only reads | The same arrangement as Waypoint's numbers. Logbook stays offline and never touches a login, and whatever writes the file never touches my log. |
 | A video I logged myself is matched by its YouTube id and left out when the page is drawn, not when the file is written | Logging a video later takes it out of passive time with nothing to redo, and un-logging puts it back. |
 | A logged video is left out on every date, not only the day I logged it | A watch history keeps one line per video, so the date there and the date I logged can differ. |
 | A link written in a note counts as logging the video | Episodes have no link box of their own; the note is where a link against an episode goes. |
 | The two sections are headed "Active Immersion" and "Passive Immersion" (23 December 2026) | I chose the names. They say what each number is without a note. |
-| Passive days are listed under their own total, not in History | History is what I typed and can edit. |
+| Passive days from the file are listed under their own total, not in History | History is what I typed and can edit, so passive entries I typed are there, marked. |
 | A damaged passive file hides the passive total and nothing else | Same rule as the card numbers file. |
 | The summary's `passive` key is new and its `format` stays 1 | Nothing that reads the summary today breaks. |
 | Weekly draft reaches me Sunday 6pm local time; the approved post goes out Monday 9am US Eastern | The week closes Sunday; Monday morning is a reasonable first slot. Revisit after two months of X analytics. |
@@ -238,7 +248,7 @@ I want one place that records the time I spend with a language (shows, Pimsleur 
 - [x] **Stage 5:** The tutor agent's weekly routine: read the summary, draft a post, send it to me for approval.
 - [x] **Stage 6:** Version 0.5.0. Shows, courses and books as checklists; Log and Done on each part; older logs brought forward; languages added in Settings; shows from TMDB, audiobooks from Audible, podcast links.
 - [x] **Stage 7:** Version 0.6.0. Passive immersion read from a file, totalled apart from logged hours, with videos I logged myself left out.
-- [x] **Stage 8:** Version 0.7.0. Films found by title in Quick log and in Find show or film.
+- [x] **Stage 8:** Version 0.7.0. Films found by title in Quick log and in Find show or film. Film as a type. A Passive tick box for time logged by hand.
 - [ ] **Later:** charts; Netflix history import; logging from my phone; Trailblazer adds an entry suggestion for each episode it builds.
 
 ## 11. How to check it works
@@ -259,6 +269,7 @@ I want one place that records the time I spend with a language (shows, Pimsleur 
 - When done, update: status, the stage checkboxes, "Decisions made", and the log.
 
 ## 13. Log
+- 2026-12-24: Passive tick box added to 0.7.0, in Quick log and on each part. Passive entries keep their type, sit in History marked Passive, and count under Passive Immersion with the file's time; hours, streak, milestones and the summary's entry lists are counted from active time only. Passive time against a part never ticks it. 52 tests pass (4 new, examples 27 to 29). Tried in a trial copy with an empty data folder: a passive one-off, a passive 50 min against an episode, and unticking Passive on an entry. Not yet run on my real log.
 - 2026-12-23: 0.7.0 built. Films are found on TMDB by title, in Quick log (Look up) and in Find show or film; before this only series were asked for, so a film's title was refused. 48 tests pass. Run against TMDB itself from a trial copy with an empty data folder: one Spanish film filled in at 110 minutes in both places, and a series search listed its films after its series. Film added as a type the same day; a found film was saved as a one-off and as an item in the trial copy. Not tried: any of it on my real log.
 - 2026-12-23: 0.6.0 built. Passive immersion is read from `passive_immersion-<language>.json` and shown in its own Passive Immersion section, with the old Totals section renamed Active Immersion; a video whose link I logged is left out; nothing passive reaches my hours, streak or milestones. 47 tests pass (8 new, examples 23 to 26). The Totals section was checked in a headless browser on made-up data. Not yet run by me, and no real passive file has been written yet, so the numbers have only been seen with invented videos.
 - 2026-12-20: 0.5.0 built. Shows, courses and books are checklists; Log records time against a part without ticking it; older logs are brought forward and the old file kept. 39 tests pass. Checked in a browser on a copy of my Spanish log: the six entries came through as one course, one show and four single entries with the same 6 h 55 min; added a course, pressed Log then Done, changed and removed a stretch, unticked, continued the migrated course from Lesson 5, added French and switched back. Not yet run by me. Not tried: Find show against TMDB itself (stand-in answers only), Find audiobook and the podcast link on the page, my real data folder, a phone. The weekly post job and the X account were closed on 29 November 2026; rules 21a and 22 are kept for the record.

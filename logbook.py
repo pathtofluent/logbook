@@ -88,14 +88,18 @@ def new_part(name):
     return {"id": new_id(), "name": name, "done": "", "sessions": []}
 
 
-def new_session(date, minutes, note="", sid=None, added=None):
-    """One stretch of time logged against a part, on one day."""
-    return {"id": sid or new_id(), "date": date, "minutes": minutes, "note": note,
-            "added": now_stamp() if added is None else added}
+def new_session(date, minutes, note="", sid=None, added=None, passive=False):
+    """One stretch of time logged against a part, on one day. A passive one was on in the background."""
+    out = {"id": sid or new_id(), "date": date, "minutes": minutes, "note": note,
+           "added": now_stamp() if added is None else added}
+    if passive:
+        out["passive"] = True
+    return out
 
 
-def part_minutes(p):
-    return sum(s["minutes"] for s in p["sessions"])
+def part_minutes(p, passive=False):
+    """The minutes I gave my attention to, or with `passive` the minutes it was on in the background."""
+    return sum(s["minutes"] for s in p["sessions"] if bool(s.get("passive")) == passive)
 
 
 def log_path(folder, lang):
@@ -467,17 +471,20 @@ def item_reopen(log, iid):
 
 def part_log(log, iid, pid, raw, today, tick=False):
     """Log time against a part. With `tick` the part is ticked as well; the minutes may then be left
-    out if time is already logged against it."""
+    out if time is already logged against it. With 'passive' in `raw` the time is background listening:
+    it is kept out of my hours and the part is left unticked."""
     it = find(log["items"], iid, "item")
     p = find(it["parts"], pid, "part")
     m = raw.get("minutes")
     blank = m is None or (isinstance(m, str) and not m.strip())
-    if tick and blank and p["sessions"]:
+    passive = bool(raw.get("passive"))
+    tick = tick and not passive                          # background listening never ticks a part
+    if tick and blank and part_minutes(p):
         day = clean_day(raw.get("date"), today)
     else:
         c = clean_time(raw, today)
         day = c["date"]
-        p["sessions"].append(new_session(day, c["minutes"], c["note"]))
+        p["sessions"].append(new_session(day, c["minutes"], c["note"], passive=passive))
     if tick:
         p["done"] = day
         if it["finished"] and all(x["done"] for x in it["parts"]):
@@ -513,14 +520,15 @@ def session_delete(log, iid, pid, sid):
 # ───────────────────────────── rules: one-offs ─────────────────────────────
 def clean_oneoff(raw, today):
     c = clean_time(raw, today)
-    return dict(c, title=clean_title(raw.get("title")), type=clean_type(raw.get("type")), link=clean_link(raw.get("link")))
+    return dict(c, title=clean_title(raw.get("title")), type=clean_type(raw.get("type")), link=clean_link(raw.get("link")),
+                passive=bool(raw.get("passive")))
 
 
 def oneoff_add(log, raw, today, again=False):
     """Log a single video, article or session on its own. The same title can be logged as often as you like."""
     o = clean_oneoff(raw, today)
     same = any(x["date"] == o["date"] and x["minutes"] == o["minutes"] and x["title"].lower() == o["title"].lower()
-               for x in log["oneoffs"])
+               and bool(x.get("passive")) == o["passive"] for x in log["oneoffs"])
     if same and not again:
         return {"duplicate": True}
     o.update(id=new_id(), added=now_stamp())
@@ -543,12 +551,23 @@ def rows(log):
     """Everything that took time, as one list: each stretch logged against a part, and each single entry."""
     out = [{"kind": "session", "id": s["id"], "item": i["id"], "part_id": p["id"], "date": s["date"],
             "minutes": s["minutes"], "type": i["type"], "title": i["title"], "part": p["name"],
-            "note": s.get("note", ""), "link": "", "added": s.get("added", "")}
+            "note": s.get("note", ""), "link": "", "added": s.get("added", ""), "passive": bool(s.get("passive"))}
            for i in log["items"] for p in i["parts"] for s in p["sessions"]]
     out += [{"kind": "oneoff", "id": o["id"], "item": "", "part_id": "", "date": o["date"], "minutes": o["minutes"],
              "type": o.get("type", "other"), "title": o.get("title", ""), "part": "", "note": o.get("note", ""),
-             "link": o.get("link", ""), "added": o.get("added", "")} for o in log["oneoffs"]]
+             "link": o.get("link", ""), "added": o.get("added", ""), "passive": bool(o.get("passive"))}
+            for o in log["oneoffs"]]
     return out
+
+
+def active(log):
+    """The time I gave my attention to: what my hours, streak and milestones are counted from."""
+    return [x for x in rows(log) if not x["passive"]]
+
+
+def background(log):
+    """The time I logged with Passive ticked. It is totalled with the passive immersion file, apart from my hours."""
+    return [x for x in rows(log) if x["passive"]]
 
 
 def ordered(entries):
@@ -589,13 +608,16 @@ def totals(entries, today, week_start=0):
 
 def item_view(it):
     """An item with its progress worked out: parts ticked, time so far, the next part, the usual minutes.
-    Each part carries 'minutes' (everything logged against it) and 'length' (the minutes written in its name, or 0)."""
-    parts = [dict(p, minutes=part_minutes(p), length=name_minutes(p["name"])) for p in it["parts"]]
+    Each part carries 'minutes' (the time I logged against it, background listening apart in 'passive') and
+    'length' (the minutes written in its name, or 0). Background listening does not start an item."""
+    parts = [dict(p, minutes=part_minutes(p), passive=part_minutes(p, True), length=name_minutes(p["name"]))
+             for p in it["parts"]]
     ticked = [(p["done"], n, p) for n, p in enumerate(parts) if p["done"]]
     latest = max(ticked, default=None, key=lambda t: t[:2])
-    days = [s["date"] for p in parts for s in p["sessions"]] + [t[0] for t in ticked]
+    days = [s["date"] for p in parts for s in p["sessions"] if not s.get("passive")] + [t[0] for t in ticked]
     nxt = next((p for p in parts if not p["done"]), None)
     return dict(it, parts=parts, done=len(ticked), total=len(parts), minutes=sum(p["minutes"] for p in parts),
+                passive=sum(p["passive"] for p in parts),
                 started=bool(days), last=max(days) if days else "", usual=latest[2]["minutes"] if latest else 0,
                 next=nxt["id"] if nxt else "", next_name=nxt["name"] if nxt else "")
 
@@ -710,29 +732,33 @@ def read_passive(path, lang):
     return out
 
 
-def passive_days(videos, logged, today):
-    """One line per day, newest first: the minutes that count, how many videos they came from, and how many
-    were left out because I logged them myself. A video listed twice on one day counts once, the later line."""
-    if videos is None:
+def passive_days(videos, logged, today, typed=()):
+    """One line per day, newest first: the minutes that count, how many videos they came from, how many
+    entries I logged as passive myself, and how many videos were left out because I logged them. A video
+    listed twice on one day counts once, the later line. None when there is no file and nothing typed."""
+    if videos is None and not typed:
         return None
     rows_, n = {}, 0
-    for v in videos:
+    for v in videos or []:
         if v["date"] > today.isoformat():
             continue
         n += 1
         rows_[(v["date"], v["id"] or n)] = v
     days = {}
     for v in rows_.values():
-        d = days.setdefault(v["date"], {"date": v["date"], "minutes": 0, "videos": 0, "left_out": 0})
+        d = days.setdefault(v["date"], {"date": v["date"], "minutes": 0, "videos": 0, "logged": 0, "left_out": 0})
         if v["id"] and v["id"] in logged:
             d["left_out"] += 1
         else:
             d["minutes"], d["videos"] = min(d["minutes"] + v["minutes"], MAX_MINUTES), d["videos"] + 1
+    for x in typed:
+        d = days.setdefault(x["date"], {"date": x["date"], "minutes": 0, "videos": 0, "logged": 0, "left_out": 0})
+        d["minutes"], d["logged"] = min(d["minutes"] + x["minutes"], MAX_MINUTES), d["logged"] + 1
     return sorted(days.values(), key=lambda d: d["date"], reverse=True)
 
 
 def passive_totals(days, today, week_start=0):
-    """Passive minutes for this week, last week, this month and all time. None when there is no file."""
+    """Passive minutes for this week, last week, this month and all time. None when there is nothing passive."""
     if days is None:
         return None
     week0 = today - datetime.timedelta(days=(today.weekday() - week_start) % 7)
@@ -768,7 +794,7 @@ def new_milestones(log, days, lang_name, today, now=None):
     stamp = utc_stamp(now)
     out, total = [], 0
     crossed = {}
-    for x in sorted(rows(log), key=lambda x: x["date"]):
+    for x in sorted(active(log), key=lambda x: x["date"]):
         before, total = total, total + x["minutes"]
         for h in steps_upto(total / 60, HOUR_STEPS):
             if h * 60 > before:
@@ -798,7 +824,7 @@ def milestone_remove(log, mid):
     if m.get("kind") == "finished" and any(i["id"] == m.get("item") for i in log["items"]):
         return item_reopen(log, m["item"])
     if m.get("kind") == "hours":
-        minutes = sum(x["minutes"] for x in rows(log))
+        minutes = sum(x["minutes"] for x in active(log))
         if minutes >= m.get("value", 0) * 60:
             raise ValueError("You have %s logged, so that milestone stands. Take the time off first."
                              % ("%d h %d min" % divmod(minutes, 60)))
@@ -808,7 +834,7 @@ def milestone_remove(log, mid):
 
 def progress(log, cards):
     """How far to the next hours and known-words milestones."""
-    minutes = sum(x["minutes"] for x in rows(log))
+    minutes = sum(x["minutes"] for x in active(log))
     nh = next_step(minutes / 60, HOUR_STEPS)
     out = {"hours_next": nh, "minutes_to_go": nh * 60 - minutes, "words_next": None, "words_to_go": None}
     k = (cards or {}).get("known_words")
@@ -858,7 +884,7 @@ def span(entries, first, last):
 def build_summary(log, lang, lang_name, cards, used, today, week_start=0, passive=None):
     """What a post could be written from: only what was typed, and the numbers. No paths, no accounts, no links."""
     week0 = today - datetime.timedelta(days=(today.weekday() - week_start) % 7)
-    es = rows(log)
+    es = active(log)
     t = totals(es, today, week_start)
     dates = [x["date"] for x in es]
     views = [item_view(i) for i in log["items"]]
@@ -903,9 +929,10 @@ def sync(settings, lang, today, log=None, save=False):
         save_log(folder, lang, log)
     numbers = card_numbers(days, today)
     try:
-        passive, pnote = passive_days(read_passive(passive_path(folder, lang), lang), logged_videos(log), today), ""
+        videos, pnote = read_passive(passive_path(folder, lang), lang), ""
     except ValueError as e:
-        passive, pnote = None, str(e)
+        videos, pnote = None, str(e)
+    passive = passive_days(videos, logged_videos(log), today, background(log))
     summary = build_summary(log, lang, language_name(settings, lang), numbers, last_used(folder, lang), today,
                             settings.get("week_start", 0), passive)
     try:
@@ -1436,13 +1463,13 @@ def state(settings, lang, today):
     out["passive"] = {"totals": passive_totals(days, today, settings.get("week_start", 0)), "days": days or [],
                       "note": passive["note"]}
     out["items"] = [item_view(i) for i in log["items"]]
-    out["history"] = ordered(es)
+    out["history"] = ordered(es)                         # everything typed, passive entries too, each marked
     seen = set()
     for o in ordered(log["oneoffs"]):                    # titles of single entries used before, newest first
         if o["title"].lower() not in seen:
             seen.add(o["title"].lower())
             out["titles"].append({"title": o["title"], "type": o["type"], "minutes": o["minutes"]})
-    out["totals"] = totals(es, today, settings.get("week_start", 0))
+    out["totals"] = totals(active(log), today, settings.get("week_start", 0))
     out["milestones"] = sorted(log["milestones"], key=lambda m: (m.get("date", ""), m.get("recorded", "")), reverse=True)
     out["cards"] = cards
     out["progress"] = progress(log, cards["numbers"])
@@ -1706,6 +1733,7 @@ dialog::backdrop{background:#0006}.dlg{padding:18px 20px}.places{display:flex;ga
 <div class="row"><div class="f grow"><label for="note">Note (optional)</label><input id="note" maxlength="500"></div>
 <div class="f grow"><label for="link">Link (optional)</label><input id="link" maxlength="500" placeholder="https://"></div>
 <div class="f"><label>&nbsp;</label><button type="button" id="blook" title="Fill in the duration from a YouTube link, an Apple Podcasts episode link, a title like Show name S01E02, or a film's title">Look up</button></div></div>
+<div class="row"><label class="opt" title="It was on in the background. The time goes under Passive Immersion, not in your hours, streak or milestones."><input type="checkbox" id="passive"> Passive: it was on in the background</label></div>
 <div class="row"><button class="primary" id="save" type="submit">Add to log</button><button type="button" id="clear">Clear</button><button type="button" id="cancel" class="hide">Cancel</button>
 <span class="err" id="formerr" role="alert"></span><span class="mute" id="looknote" role="status"></span></div>
 </form></section>
@@ -1715,7 +1743,7 @@ dialog::backdrop{background:#0006}.dlg{padding:18px 20px}.places{display:flex;ga
 <section id="passivebox" class="hide"><h2>Passive Immersion</h2><p class="hint" id="passivehint"></p><div class="tiles" id="ptiles"></div>
 <details id="passivedays" class="hide"><summary>Day by day</summary><div id="pdays"></div></details></section>
 
-<section id="itemsbox"><h2>Shows, courses and books</h2><p class="hint">Press Done when you finish an episode, lesson or chapter. Press Log to record time against one you have not finished. Either way the minutes count on the day you enter.</p>
+<section id="itemsbox"><h2>Shows, courses and books</h2><p class="hint">Press Done when you finish an episode, lesson or chapter. Press Log to record time against one you have not finished. Either way the minutes count on the day you enter. Tick Passive if it was only on in the background: the time goes under Passive Immersion and the part stays unticked.</p>
 <div id="items"></div>
 <div class="row"><button id="badditem" type="button" class="primary">Add a show, course or book…</button>
 <label class="opt hide" id="showdonerow"><input type="checkbox" id="showdone"> <span id="showdonetext"></span></label><span class="err" id="itemserr" role="alert"></span></div></section>
@@ -1724,7 +1752,7 @@ dialog::backdrop{background:#0006}.dlg{padding:18px 20px}.places{display:flex;ga
 
 <section id="milebox"><h2>Milestones</h2><p class="hint" id="milehint"></p><div id="miles"></div><span class="err" id="mileerr" role="alert"></span></section>
 
-<section id="listbox"><h2>History</h2><p class="hint">Everything you have logged, newest first.</p><div id="entries"></div></section>
+<section id="listbox"><h2>History</h2><p class="hint">Everything you have logged, newest first. Entries marked Passive count under Passive Immersion only.</p><div id="entries"></div></section>
 </main>
 <dialog id="fb"><div class="dlg"><b>Choose a folder</b><div class="places" id="fbplaces"></div><div class="path" id="fbpath"></div>
 <div class="list" id="fblist"></div><div class="row" style="justify-content:flex-end"><span class="err" id="fberr" style="flex:1"></span><button id="fbpick" class="primary">Use this folder</button><button id="fbclose">Cancel</button></div></div></dialog>
@@ -1790,13 +1818,13 @@ function tiles(){const t=S.totals,box=$("#tiles");box.replaceChildren();
 function passive(){const p=S.passive,t=p.totals;show("#passivebox",!!(t||p.note));show("#ptiles",!!t);show("#passivedays",!!(t&&p.days.length));
   if(!t){$("#passivehint").textContent=p.note;return}
   const n=(v,w)=>v+" "+w+(v==1?"":"s");
-  $("#passivehint").textContent="Listening in the background, from your watch history. Kept apart from Active Immersion: not in your hours, your streak or your milestones."+(t.left_out?" "+n(t.left_out,"video")+" left out because you logged "+(t.left_out==1?"it":"them")+" yourself.":"");
+  $("#passivehint").textContent="Listening in the background: from your watch history, and anything you logged with Passive ticked. Kept apart from Active Immersion: not in your hours, your streak or your milestones."+(t.left_out?" "+n(t.left_out,"video")+" left out because you logged "+(t.left_out==1?"it":"them")+" yourself.":"")+(p.note?" "+p.note:"");
   const box=$("#ptiles");box.replaceChildren();
   [["This week",t.week,"Last week "+dur(t.last_week)],["This month",t.month,""],["All time",t.all,n(p.days.filter(d=>d.minutes).length,"day")],
    ["Latest day",p.days.length?p.days[0].minutes:0,t.latest?nice(t.latest):"Nothing yet"]].forEach(([name,v,sub])=>{
     const d=el("div","tile");d.append(el("small",null,name),el("b",null,dur(v)),el("div","parts",sub));box.append(d)});
-  const tb=el("table"),head=el("tr");["Date","Videos","Left out","Time"].forEach(h=>head.append(el("th",null,h)));tb.append(head);
-  p.days.forEach(d=>{const tr=el("tr");[nice(d.date),d.videos,d.left_out||"",dur(d.minutes)].forEach(c=>tr.append(el("td",null,c)));tb.append(tr)});
+  const tb=el("table"),head=el("tr");["Date","Videos","Logged by you","Left out","Time"].forEach(h=>head.append(el("th",null,h)));tb.append(head);
+  p.days.forEach(d=>{const tr=el("tr");[nice(d.date),d.videos||"",d.logged||"",d.left_out||"",dur(d.minutes)].forEach(c=>tr.append(el("td",null,c)));tb.append(tr)});
   $("#pdays").replaceChildren(tb)}
 function cards(){const box=$("#items"),fin=S.items.filter(i=>i.finished),live=S.items.filter(i=>!i.finished);box.replaceChildren();
   show("#showdonerow",fin.length>0);$("#showdonetext").textContent="Show finished ("+fin.length+")";
@@ -1806,7 +1834,7 @@ function cards(){const box=$("#items"),fin=S.items.filter(i=>i.finished),live=S.
   if(!live.length&&!$("#showdone").checked)box.append(el("div","empty","Everything on your list is finished."))}
 $("#showdone").onchange=cards;
 function card(i){const c=el("div","item"+(i.finished?" fin":"")),h=el("div","head"),isOpen=opened.has(i.id),bar=el("div","bar"),fill=el("div");
-  const meta=i.done+" of "+i.total+(i.minutes?" · "+dur(i.minutes):"")+(i.finished?" · finished "+nice(i.finished):i.started?"":" · not started");
+  const meta=i.done+" of "+i.total+(i.minutes?" · "+dur(i.minutes):"")+(i.passive?" · "+dur(i.passive)+" passive":"")+(i.finished?" · finished "+nice(i.finished):i.started?"":" · not started");
   h.append(el("span","chev",isOpen?"▾":"▸"),el("span","name",i.title),el("span","tag",cap(i.type)),el("span","meta",meta));
   h.title=isOpen?"Hide the list":"Show every part";h.onclick=()=>{isOpen?opened.delete(i.id):opened.add(i.id);cards()};
   fill.style.width=Math.round(100*i.done/Math.max(1,i.total))+"%";bar.append(fill);c.append(h,bar);
@@ -1819,28 +1847,30 @@ function card(i){const c=el("div","item"+(i.finished?" fin":"")),h=el("div","hea
 function row(i,p,on){const r=el("div","part"+(p.done?" done":"")+(on?" on":"")),mark=el("span","mark",p.done?"✓":p.minutes?"◐":"○");
   if(!on){r.append(mark,el("span","pn",p.name));
     if(p.minutes)r.append(el("span",null,dur(p.minutes)+(p.done?"":" so far")));
+    if(p.passive)r.append(el("span","mute",dur(p.passive)+" passive"));
     if(p.done)r.append(el("span","when",nice(p.done)));
     r.append(btn(p.done?"Change":p.minutes?"Open":"Tick",()=>{active[i.id]=p.id;opened.add(i.id);cards()}));return r}
   const m=el("input"),d=el("input"),err=el("span","err"),left=p.length?Math.max(0,p.length-p.minutes):0;
   m.type="number";m.min=1;m.max=1440;m.inputMode="numeric";m.value=p.done?"":p.minutes?(left||""):(p.length||i.usual||"");m.setAttribute("aria-label","Minutes for "+p.name);
   d.type="date";d.max=S.today;d.value=S.today;d.setAttribute("aria-label","Date for "+p.name);
-  const go=async what=>{err.textContent="";try{await api("/api/part/"+what,{item:i.id,part:p.id,minutes:m.value.trim(),date:d.value});if(what=="done")delete active[i.id];else active[i.id]=p.id;await load()}catch(e){err.textContent=e.message}};
+  const pv=el("input"),pl=el("label","opt");pv.type="checkbox";pl.append(pv," Passive");pl.title="It was on in the background. The time goes under Passive Immersion and this stays unticked.";
+  const go=async what=>{if(pv.checked)what="log";err.textContent="";try{await api("/api/part/"+what,{item:i.id,part:p.id,minutes:m.value.trim(),date:d.value,passive:pv.checked});if(what=="done")delete active[i.id];else active[i.id]=p.id;await load()}catch(e){err.textContent=e.message}};
   m.onkeydown=e=>{if(e.key=="Enter"){e.preventDefault();go(p.done?"log":"done")}};
-  r.append(mark,el("span","pn",p.name),m,el("span","mute","min"),d);
+  r.append(mark,el("span","pn",p.name),m,el("span","mute","min"),d,pl);
   if(p.done){r.append(btn("Add time",()=>go("log")),btn("Untick",async()=>{if(!confirm('Untick "'+p.name+'"? The time logged against it stays.'))return;try{await api("/api/part/undo",{item:i.id,part:p.id});active[i.id]=p.id;await load()}catch(e){err.textContent=e.message}},"bad"))}
-  else{const lg=btn("Log",()=>go("log")),b=btn("Done",()=>go("done"));lg.title="Record this time and leave it open";b.title=p.minutes?"Tick it. Leave the minutes empty if there is no more time to add.":"Record this time and tick it";b.className="primary small";r.append(lg,b)}
+  else{const lg=btn("Log",()=>go("log")),b=btn("Done",()=>go("done"));lg.title="Record this time and leave it open";b.title=p.minutes?"Tick it. Leave the minutes empty if there is no more time to add.":"Record this time and tick it";b.className="primary small";pv.onchange=()=>{b.disabled=pv.checked};r.append(lg,b)}
   if(active[i.id])r.append(btn("Close",()=>{delete active[i.id];cards()}));
   r.append(err);p.sessions.forEach(s=>r.append(sline(i,p,s)));return r}
 function sline(i,p,s){const l=el("div","sess"),m=el("input"),d=el("input"),err=el("span","err");m.type="number";m.min=1;m.max=1440;m.inputMode="numeric";m.value=s.minutes;m.setAttribute("aria-label","Minutes logged");
   d.type="date";d.max=S.today;d.value=s.date;d.setAttribute("aria-label","Date logged");
   const act=async(what,body)=>{err.textContent="";try{await api("/api/session/"+what,Object.assign({item:i.id,part:p.id,id:s.id},body));active[i.id]=p.id;opened.add(i.id);await load()}catch(e){err.textContent=e.message}};
-  l.append(el("span","mute","Logged"),m,el("span","mute","min"),d,btn("Save",()=>act("edit",{minutes:m.value.trim(),date:d.value,note:s.note||""})),
-    btn("Remove",()=>{if(confirm("Remove the "+dur(s.minutes)+" logged on "+nice(s.date)+' against "'+p.name+'"? It comes off your totals.'))act("delete",{})},"bad"),err);return l}
+  l.append(el("span","mute",s.passive?"Passive":"Logged"),m,el("span","mute","min"),d,btn("Save",()=>act("edit",{minutes:m.value.trim(),date:d.value,note:s.note||""})),
+    btn("Remove",()=>{if(confirm("Remove the "+dur(s.minutes)+" logged on "+nice(s.date)+' against "'+p.name+'"? It comes off your '+(s.passive?"passive time.":"totals.")))act("delete",{})},"bad"),err);return l}
 async function itemAct(i,what){$("#itemserr").textContent="";
   if(what=="finish"&&i.done<i.total&&!confirm('Mark "'+i.title+'" finished with '+(i.total-i.done)+" still unticked?"))return;
   if(what=="reopen"&&!confirm('Reopen "'+i.title+'"? Its finished milestone will be removed.'))return;
   try{await api("/api/item/"+what,{id:i.id});await load()}catch(e){$("#itemserr").textContent=e.message}}
-async function delItem(i){if(!confirm(i.minutes?'Delete "'+i.title+'" and the '+dur(i.minutes)+" logged against it? Your totals will drop by that much.":'Delete "'+i.title+'" from your list?'))return;
+async function delItem(i){if(!confirm(i.minutes+i.passive?'Delete "'+i.title+'" and the '+dur(i.minutes+i.passive)+" logged against it? Your totals will drop by that much.":'Delete "'+i.title+'" from your list?'))return;
   try{await api("/api/item/delete",{id:i.id,sure:true});opened.delete(i.id);await load()}catch(e){$("#itemserr").textContent=e.message}}
 function openItem(i){itemEditing=i?i.id:null;$("#itemhead").textContent=i?"Change "+i.title:"Add a show, course or book";$("#ititle").value=i?i.title:"";$("#itype").value=i?i.type:"show";
   $("#icount").value="";$("#iword").value=i?wordOf(i):S.words[$("#itype").value];$("#icountlabel").textContent=i?"Add how many more?":"How many parts?";
@@ -1889,7 +1919,7 @@ function past(){const box=$("#entries");box.replaceChildren();
   const tb=el("table"),head=el("tr");["Date","What","Type","Time",""].forEach(h=>head.append(el("th",null,h)));tb.append(head);
   S.history.forEach(e=>{const tr=el("tr",editing==e.id?"cur":""),what=el("td"),ty=el("td"),act=el("td","act");
     what.append(el("div",null,e.title+(e.part?" · "+e.part:"")));if(e.note)what.append(el("span","note",e.note));if(e.link)what.append(link(e.link));
-    ty.append(el("span","tag",cap(e.type)));
+    ty.append(el("span","tag",cap(e.type)));if(e.passive)ty.append(" ",el("span","tag","Passive"));
     if(e.kind=="oneoff")act.append(btn("Edit",()=>startEdit(e))," ",btn("Delete",()=>del(e),"bad"));
     else act.append(btn("Show",()=>{opened.add(e.item);active[e.item]=e.part_id;if(S.items.find(i=>i.id==e.item).finished)$("#showdone").checked=true;cards();$("#itemsbox").scrollIntoView({behavior:"smooth"})}));
     tr.append(el("td","n",nice(e.date)),what,ty,el("td","n",dur(e.minutes)),act);tb.append(tr)});box.append(tb)}
@@ -1914,14 +1944,14 @@ $("#blook").onclick=()=>{const l=$("#link").value.trim(),t=$("#title").value.tri
   if(t.length>1&&!/^\w+:\/\//.test(t))return S.tmdb?find(t,true):note("Add a TMDB key in Settings to look up a film's length.");
   note('Logbook can look up a YouTube link, an Apple Podcasts episode link, a title written like "Show name S01E02", or a film by its title.')};
 $("#link").addEventListener("change",()=>{const v=$("#link").value.trim();if(S&&S.lookups&&!editing&&isYT(v))find(v,false)});
-function resetForm(){editing=null;note("");["#title","#minutes","#note","#link"].forEach(i=>$(i).value="");$("#date").value=S.today;
+function resetForm(){editing=null;note("");$("#passive").checked=false;["#title","#minutes","#note","#link"].forEach(i=>$(i).value="");$("#date").value=S.today;
   $("#formtitle").textContent="Quick log";$("#save").textContent="Add to log";show("#cancel",false);$("#formerr").textContent=""}
-function startEdit(e){editing=e.id;$("#title").value=e.title;$("#type").value=e.type;$("#minutes").value=e.minutes;$("#date").value=e.date;$("#note").value=e.note||"";$("#link").value=e.link||"";
+function startEdit(e){editing=e.id;$("#title").value=e.title;$("#type").value=e.type;$("#minutes").value=e.minutes;$("#date").value=e.date;$("#note").value=e.note||"";$("#link").value=e.link||"";$("#passive").checked=!!e.passive;
   $("#formtitle").textContent="Change an entry";$("#save").textContent="Save changes";show("#cancel",true);$("#formerr").textContent="";note("");past();$("#addbox").scrollIntoView({behavior:"smooth"});$("#title").focus()}
 $("#clear").onclick=()=>{["#title","#minutes","#note","#link"].forEach(i=>$(i).value="");if(!editing)$("#date").value=S.today;$("#formerr").textContent="";note("");$("#title").focus()};
 $("#cancel").onclick=()=>{resetForm();past()};
 $("#form").onsubmit=async ev=>{ev.preventDefault();$("#formerr").textContent="";if(pending)await pending;
-  const entry={title:$("#title").value,type:$("#type").value,minutes:$("#minutes").value.trim(),date:$("#date").value,note:$("#note").value,link:$("#link").value};
+  const entry={title:$("#title").value,type:$("#type").value,minutes:$("#minutes").value.trim(),date:$("#date").value,note:$("#note").value,link:$("#link").value,passive:$("#passive").checked};
   try{if(editing){await api("/api/oneoff/edit",{id:editing,entry})}
     else{let r=await api("/api/oneoff/add",{entry});
       if(r.duplicate){if(!confirm("You already logged this, with the same date and minutes. Log it again?"))return;r=await api("/api/oneoff/add",{entry,again:true})}}
@@ -1972,7 +2002,7 @@ def command_line(args):
             if args.mark_used:
                 print("%s: summary marked as used at %s" % (lang, mark_used(folder, lang)))
             log, _ = sync(s, lang, today)
-        t = totals(rows(log), today, s.get("week_start", 0))
+        t = totals(active(log), today, s.get("week_start", 0))
         print("%s: %d min this week, %d min in all, %d milestone(s). Summary: %s" % (
             lang, t["week"]["minutes"], t["all"]["minutes"], len(log["milestones"]),
             os.path.basename(summary_path(folder, lang))))

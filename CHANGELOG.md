@@ -2,7 +2,9 @@
 
 ## Known gaps
 - The page has been checked in a desktop browser on a copy of a real log. It is not built for a phone.
-- Passive immersion has only been tried with a made-up file. Logbook does not make that file; the minutes in it are whatever its writer estimated.
+- Passive immersion from a file has only been tried with a made-up file. Logbook does not make that file; the minutes in it are whatever its writer estimated.
+- The Passive tick box has been tried in a trial copy with an empty data folder, not on a real log.
+- A YouTube video in the passive file that you also log by hand with Passive ticked is counted once, from your entry, only if its link is on the entry or in its note.
 - A video counts as logged by you only if its YouTube link is on the entry, on the item, or in a note. One logged by title alone is not recognised.
 - Find show or film has been run against TMDB itself for one film and a handful of series, from a trial copy with an empty data folder. A found film was saved both ways in that trial copy; it has not been tried on a real log.
 - Quick log takes the first film TMDB offers for a title. The note under the form names the film and its year; if it is the wrong one, use Find show or film and choose, or type the minutes.
@@ -13,14 +15,21 @@
 - The order of parts cannot be changed by dragging. Edit the list of parts still to do instead.
 - A podcast lookup reaches only a show's latest hundred or so episodes. An audiobook lookup by title searches Audible's US catalogue; for a book from another country's site, paste its link.
 
-## 0.7.0 - 2026-12-23
+## 0.7.0 - 2026-12-24
 Added
+- **Passive tick box.** Tick Passive in Quick log, or beside the minutes on an episode, lesson or chapter, when it was only on in the background. The entry keeps its real type (Show, Film, Podcast) and is listed in History marked Passive.
+- Passive time you log goes under Passive Immersion, together with anything from the passive file. It is not in your hours, your streak or your milestones.
+- Passive time against an episode leaves it unticked and does not start the show. Done is switched off while Passive is ticked.
+- Untick Passive on an entry in History and its time moves into your hours; tick it and it moves out.
 - **Films.** Logbook asked TMDB about series only, so a film's title was refused in both places a lookup can be made.
 - **Film is a type**, second in the Type list after Show, with its own line in the totals. Films you logged earlier as Show stay as they are; change the type on an entry if you want it moved.
 - Quick log: type a film's title and press Look up. The length fills in, the type is set to Film, and the note names the film and its year so you can see which one was found.
 - Find show is now **Find show or film**. Films are listed after series and marked "film". Choosing one fills in its original title, the type Film, its TMDB link and a single part, "Film (110 min)".
 
 Changed
+- The Passive Immersion section now appears when there is a passive file or anything logged as passive. Its day-by-day list has a "Logged by you" column.
+- With a damaged passive file, the passive time you logged yourself is still shown, with the note about the file.
+- The summary file's `passive` numbers include passive time you logged. Its entry lists and `by_type` hold active time only, as before.
 - With no TMDB key, Look up on a plain title now says a key is needed, instead of saying the title can't be looked up.
 
 Typing a title never starts a film lookup; only the Look up button does. Episodes written "Show name S01E02" behave as before.

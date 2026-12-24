@@ -501,7 +501,7 @@ def test_passive_time_is_totalled_apart_from_my_hours():
         t = x["passive"]["totals"]
         assert (t["week"], t["last_week"], t["month"], t["all"]) == (95, 60, 155, 245)      # tomorrow's line is ignored
         assert t["latest"] == "2026-11-26" and t["left_out"] == 0
-        assert x["passive"]["days"][0] == {"date": "2026-11-26", "minutes": 65, "videos": 2, "left_out": 0}
+        assert x["passive"]["days"][0] == {"date": "2026-11-26", "minutes": 65, "videos": 2, "logged": 0, "left_out": 0}
         assert x["totals"]["all"]["minutes"] == 18 and x["totals"]["streak"] == 1 and x["totals"]["entries"] == 1
         assert x["progress"]["minutes_to_go"] == 600 - 18 and x["milestones"] == []
         assert all(e["kind"] != "passive" for e in x["history"])
@@ -529,8 +529,8 @@ def test_a_video_i_logged_myself_is_left_out_of_passive_time():
         do(s, lambda l: lb.part_log(l, i, pid, {"minutes": 9, "note": "saw https://www.youtube.com/watch?v=ddddddddddd."}, TODAY))
         x = st(s)["passive"]
         assert x["totals"]["all"] == 37 and x["totals"]["left_out"] == 3
-        assert x["days"] == [{"date": "2026-11-26", "minutes": 25, "videos": 1, "left_out": 1},
-                             {"date": "2026-11-25", "minutes": 12, "videos": 1, "left_out": 2}]
+        assert x["days"] == [{"date": "2026-11-26", "minutes": 25, "videos": 1, "logged": 0, "left_out": 1},
+                             {"date": "2026-11-25", "minutes": 12, "videos": 1, "logged": 0, "left_out": 2}]
         o = [e for e in st(s)["history"] if e["kind"] == "oneoff"][0]
         do(s, lambda l: lb.oneoff_delete(l, o["id"]))                                    # un-log it and it is passive again
         assert st(s)["passive"]["totals"]["all"] == 77
@@ -586,6 +586,82 @@ def test_summary_carries_passive_numbers_and_nothing_else_about_them():
                                 "all_time": {"minutes": 130, "hours": 2.2}}
         assert x["format"] == 1 and x["all_time"]["minutes"] == 18
         assert "aaaaaaaaaaa" not in text and "privado" not in text
+
+
+def test_a_one_off_logged_as_passive_stays_out_of_my_hours():
+    with tempfile.TemporaryDirectory() as d:
+        s = settings(d)
+        quick(s, minutes=18)
+        quick(s, "Radio Ambulante", "podcast", 45, passive=True)                         # no passive file at all
+        quick(s, "Radio Ambulante", "podcast", 30, date="2026-11-17", passive=True)
+        x = st(s)
+        assert x["totals"]["all"] == {"minutes": 18, "by_type": {"podcast": 18}} and x["totals"]["entries"] == 1
+        assert x["progress"]["minutes_to_go"] == 600 - 18
+        t = x["passive"]["totals"]
+        assert (t["week"], t["last_week"], t["month"], t["all"], t["left_out"]) == (45, 30, 75, 75, 0)
+        assert x["passive"]["days"][0] == {"date": "2026-11-26", "minutes": 45, "videos": 0, "logged": 1, "left_out": 0}
+        h = x["history"]                                                                 # still listed, with its real type
+        assert len(h) == 3 and [e["passive"] for e in h] == [True, False, True] and h[0]["type"] == "podcast"
+        sm = json.load(open(lb.summary_path(d, "es")))
+        assert sm["all_time"]["minutes"] == 18 and sm["passive"]["all_time"]["minutes"] == 75
+        assert [e["minutes"] for e in sm["this_week"]["entries"]] == [18]                # the summary lists no passive entry
+        raw = dict(title="Radio Ambulante", type="podcast", minutes=45, date=TODAY.isoformat())
+        do(s, lambda l: lb.oneoff_edit(l, h[0]["id"], raw, TODAY))                       # unticking Passive moves it into my hours
+        x = st(s)
+        assert x["totals"]["all"]["minutes"] == 63 and x["passive"]["totals"]["all"] == 30
+        do(s, lambda l: lb.oneoff_edit(l, h[0]["id"], dict(raw, passive=True), TODAY))   # and ticking it moves it back
+        assert st(s)["totals"]["all"]["minutes"] == 18 and st(s)["passive"]["totals"]["all"] == 75
+        assert quick(s, "Radio Ambulante", "podcast", 45, passive=True) == {"duplicate": True}
+
+
+def test_passive_time_never_earns_a_streak_or_a_milestone_when_typed():
+    with tempfile.TemporaryDirectory() as d:
+        s = settings(d)
+        for n in range(20, 27):
+            quick(s, "Radio %d" % n, "podcast", 600, date="2026-11-%02d" % n, passive=True)
+        x = st(s)
+        assert x["passive"]["totals"]["all"] == 4200 and x["milestones"] == [] and x["totals"]["streak"] == 0
+        assert x["totals"]["all"]["minutes"] == 0 and x["progress"]["minutes_to_go"] == 600
+
+
+def test_passive_time_against_an_episode_leaves_it_unticked():
+    with tempfile.TemporaryDirectory() as d:
+        s = settings(d)
+        i = add(s, "La casa de papel", "show", 2)
+        pid = part(s, i, "Episode 1")["id"]
+        r = do(s, lambda l: lb.part_log(l, i, pid, {"minutes": 50, "passive": True}, TODAY, tick=True))   # Done with Passive ticked
+        v = item(s, i)
+        assert r["finished"] is False and v["done"] == 0 and v["minutes"] == 0 and v["passive"] == 50
+        assert not v["started"] and v["next_name"] == "Episode 1"                        # background listening starts nothing
+        assert v["parts"][0]["minutes"] == 0 and v["parts"][0]["passive"] == 50 and v["parts"][0]["sessions"][0]["passive"] is True
+        x = st(s)
+        assert x["totals"]["all"]["minutes"] == 0 and x["passive"]["totals"]["all"] == 50
+        assert x["history"][0]["passive"] and x["history"][0]["type"] == "show" and x["history"][0]["part"] == "Episode 1"
+        assert json.load(open(lb.summary_path(d, "es")))["not_started"][0]["title"] == "La casa de papel"
+        assert raises(lambda: do(s, lambda l: lb.part_log(l, i, pid, {"minutes": ""}, TODAY, tick=True)), "minutes")  # passive time is not time logged
+        tick(s, i, "Episode 1", 48)                                                      # watched properly later
+        v = item(s, i)
+        assert v["done"] == 1 and v["minutes"] == 48 and v["passive"] == 50 and v["usual"] == 48
+        sid = [x for x in v["parts"][0]["sessions"] if x.get("passive")][0]["id"]
+        do(s, lambda l: lb.session_edit(l, i, pid, sid, {"minutes": 40, "date": TODAY.isoformat()}, TODAY))   # changing it keeps it passive
+        assert item(s, i)["passive"] == 40 and item(s, i)["minutes"] == 48
+        do(s, lambda l: lb.session_delete(l, i, pid, sid))
+        assert st(s)["passive"] == {"totals": None, "days": [], "note": ""}
+
+
+def test_typed_passive_time_and_the_file_are_totalled_together():
+    with tempfile.TemporaryDirectory() as d:
+        s = settings(d)
+        write_passive(d, [vid("2026-11-26", 40, "aaaaaaaaaaa"), vid("2026-11-26", 25, "bbbbbbbbbbb")])
+        quick(s, "Netflix in the background", "show", 30, passive=True)
+        x = st(s)["passive"]
+        assert x["days"] == [{"date": "2026-11-26", "minutes": 95, "videos": 2, "logged": 1, "left_out": 0}]
+        quick(s, "A video", "other", 35, passive=True, link="https://youtu.be/aaaaaaaaaaa")   # the same video, typed: counted once, as typed
+        x = st(s)["passive"]
+        assert x["days"] == [{"date": "2026-11-26", "minutes": 90, "videos": 1, "logged": 2, "left_out": 1}]
+        open(lb.passive_path(d, "es"), "w").write("{nope")                               # a damaged file hides the file's time only
+        x = st(s)["passive"]
+        assert "can't be read" in x["note"] and x["totals"]["all"] == 65 and x["days"][0]["videos"] == 0
 
 
 def test_milestone_steps():

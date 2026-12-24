@@ -18,7 +18,7 @@ Part of the [PathToFluent](https://github.com/pathtofluent) tools. It works on i
 - **Card numbers** from PathToFluent Waypoint, if you use it: known words and how they changed over 7 and 30 days, words being learned, cards studied, cards waiting. Logbook only reads Waypoint's `waypoint_stats.json`; it never opens Anki.
 - **Active Immersion**: the time you logged yourself, for this week, this month and all time, by type, plus your streak.
 - **Milestones**: hours (10, 25, 50, 100, then every 100), known words (100, 250, 500, 1,000, then every 500), and each show, course or book you finish. Each is recorded once and dated the day you passed it.
-- **Passive Immersion**: background listening, read from a file you or a script supply, shown in a section of its own and never mixed into your hours. See below.
+- **Passive Immersion**: background listening, shown in a section of its own and never mixed into your hours. Tick **Passive** when you log something that was only on in the background, or supply a file. See below.
 - **History**: everything you have logged, newest first.
 - One plain file per language (`logbook-es.json`) in a folder you choose. You can read it and back it up yourself.
 - A backup of the previous version before every save. The last 10 are kept.
@@ -55,7 +55,9 @@ The marker is `logbook_summary_used-es.json`, holding `{"used": "2026-11-29T23:5
 
 Time with a video on in the background is worth counting, but it is not the same as an hour you paid attention to. Logbook keeps the two apart.
 
-Put a file called `passive_immersion-es.json` (one per language) in your data folder:
+**By hand.** Tick Passive in Quick log, or beside the minutes on an episode, lesson or chapter. The entry keeps its type and appears in History marked Passive, but its time goes under Passive Immersion: not in your hours, your streak or your milestones. Passive time against an episode leaves it unticked, so you can still watch it properly later. Edit the entry and untick Passive to move its time into your hours.
+
+**From a file.** Put a file called `passive_immersion-es.json` (one per language) in your data folder:
 
 ```
 {"format": 1, "language": "es", "videos": [
@@ -66,7 +68,7 @@ Put a file called `passive_immersion-es.json` (one per language) in your data fo
 - `date` is the day it played, `minutes` a whole number from 1 to 1,440, `id` the YouTube video id (leave it empty for anything else). `title` is for your own reading; Logbook does not show it.
 - Logbook only reads this file. It does not look at your watch history and does not sign in to anything; how the file gets written is up to you.
 - A "Passive Immersion" section appears under "Active Immersion", with a line per day. It is not added to your hours and does not count toward your streak or milestones.
-- A video you logged yourself is left out: paste its YouTube link in Quick log, on the show or course, or in the note when you log time against an episode. That marks it as watched properly, and it no longer counts as passive.
+- A video you logged yourself is left out: paste its YouTube link in Quick log, on the show or course, or in the note when you log time against an episode. The file's line no longer counts, and the time is whatever you logged: active, or passive if you ticked Passive.
 - Lines dated in the future are ignored. A video listed twice on one day counts once. If the file is damaged, Logbook says so and carries on.
 
 ## Privacy
