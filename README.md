@@ -4,7 +4,7 @@ Keep a log of the time you spend with a language. Add the show, course or book y
 
 Part of the [PathToFluent](https://github.com/pathtofluent) tools. It works on its own.
 
-## What it does today (0.7.0)
+## What it does today (0.7.1)
 
 - **Shows, courses and books**: add one with its title and how many parts it has. Logbook lists them as "Lesson 1" to "Lesson 30", "Day 1" to "Day 100", or whatever you call them. You can type the names yourself instead.
 - **Done** ticks a part: type the minutes and press Done. The next part is offered straight away, with your usual minutes filled in. If a part's name ends with a length, as in "S01E02 (52 min)", that is filled in instead.

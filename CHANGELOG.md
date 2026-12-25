@@ -1,6 +1,7 @@
 # Changelog
 
 ## Known gaps
+- Quit closing the tab (0.7.1) has not been tried in Chrome itself. A browser refuses when the tab has been used to visit other pages first.
 - The page has been checked in a desktop browser on a copy of a real log. It is not built for a phone.
 - Passive immersion from a file has only been tried with a made-up file. Logbook does not make that file; the minutes in it are whatever its writer estimated.
 - The Passive tick box has been tried in a trial copy with an empty data folder, not on a real log.
@@ -14,6 +15,10 @@
 - A show found on TMDB is capped at 500 episodes.
 - The order of parts cannot be changed by dragging. Edit the list of parts still to do instead.
 - A podcast lookup reaches only a show's latest hundred or so episodes. An audiobook lookup by title searches Audible's US catalogue; for a book from another country's site, paste its link.
+
+## 0.7.1 - 2026-12-25 (not released)
+Changed
+- **Quit** now closes the tab as well as stopping Logbook. If the browser will not let a page close its own tab, the "has stopped" message stays, as before.
 
 ## 0.7.0 - 2026-12-24
 Added

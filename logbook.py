@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.parse
 from urllib.parse import urlparse, parse_qs, urlencode
 
-APP, VERSION = "PathToFluent Logbook", "0.7.0"
+APP, VERSION = "PathToFluent Logbook", "0.7.1"
 FORMAT = 2
 TOKEN = secrets.token_urlsafe(16)
 TYPES = ["show", "film", "course", "book", "podcast", "reading", "conversation", "other"]
@@ -1975,7 +1975,7 @@ $("#setsave").onclick=async()=>{const b={lookups:$("#lookups").checked},k=$("#tm
   try{await api("/api/settings",b);$("#set").close();await load()}catch(e){$("#seterr").textContent=e.message}};$("#fbclose").onclick=()=>$("#fb").close();
 $("#ladd").onclick=async()=>{$("#seterr").textContent="";try{const r=await api("/api/language",{add:{code:$("#lcode").value,name:$("#lname").value}});lang=r.lang;$("#lname").value=$("#lcode").value="";opened.clear();$("#set").close();await load()}catch(e){$("#seterr").textContent=e.message}};
 $("#fbpick").onclick=async()=>{try{if(fbFor=="stats")await api("/api/settings",{stats_folder:$("#fb").dataset.path});else await api("/api/folder",{path:$("#fb").dataset.path});$("#fb").close();await load()}catch(e){$("#fberr").textContent=e.message}};
-$("#quit").onclick=async()=>{if(!confirm("Quit Logbook?"))return;await api("/api/quit",{x:1}).catch(()=>{});document.body.replaceChildren(el("p",null,"Logbook has stopped. You can close this tab."));document.body.style.padding="40px"};
+$("#quit").onclick=async()=>{if(!confirm("Quit Logbook?"))return;await api("/api/quit",{x:1}).catch(()=>{});document.body.replaceChildren(el("p",null,"Logbook has stopped. You can close this tab."));document.body.style.padding="40px";window.close()};
 load();
 </script></body></html>"""
 
