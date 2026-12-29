@@ -3,6 +3,7 @@
 ## Known gaps
 - Quit closing the tab (0.7.1) has not been tried in Chrome itself. A browser refuses when the tab has been used to visit other pages first.
 - The page has been checked in a desktop browser on a copy of a real log. It is not built for a phone.
+- Music tracks in the passive file (0.8.0) have been tried with made-up tracks only, not with a file written from a real music library. A track is never matched against your own entries: listening you also log by hand is counted twice.
 - Passive immersion from a file has only been tried with a made-up file. Logbook does not make that file; the minutes in it are whatever its writer estimated.
 - The Passive tick box has been tried in a trial copy with an empty data folder, not on a real log.
 - A YouTube video in the passive file that you also log by hand with Passive ticked is counted once, from your entry, only if its link is on the entry or in its note.
@@ -15,6 +16,14 @@
 - A show found on TMDB is capped at 500 episodes.
 - The order of parts cannot be changed by dragging. Edit the list of parts still to do instead.
 - A podcast lookup reaches only a show's latest hundred or so episodes. An audiobook lookup by title searches Audible's US catalogue; for a book from another country's site, paste its link.
+
+## 0.8.0 - 2026-12-29 (not released)
+Added
+- **Music in Passive Immersion.** The passive file may now carry a `tracks` list beside `videos`: music you played, with the date, an id, a title and the minutes for that day. Their time is counted with the videos', and each day's line says how many tracks counted.
+- A track listed twice on one day counts once. A track is never left out for having been logged by hand; only YouTube videos are matched that way.
+
+Unchanged
+- A file with no `tracks` reads exactly as before, and the file's `format` is still 1. Logbook still only reads the file. The summary file carries the same passive numbers, now with track time in them.
 
 ## 0.7.1 - 2026-12-25 (not released)
 Changed

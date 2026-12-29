@@ -91,6 +91,7 @@ I want one place that records the time I spend with a language (shows, Pimsleur 
 14j. Passive time against a part never ticks it, does not start the item, and does not count as time already logged when I press Done with the minutes empty. The item shows its passive time apart from its own.
 14k. I can change a passive entry or remove it like any other. Unticking Passive on a single entry moves its time into my hours; ticking it moves it out.
 14l. A YouTube video that is in the file and that I also logged as passive, with its link, is counted once: from my entry. The file's line is left out (rule 14d).
+14m. The file may also list music tracks I played, in a `tracks` list beside `videos`: the date, an id that tells one track from another, a title and the minutes played that day (album, artist and a number of plays may be there for my own reading). Lines are checked as videos are (rule 14c). A track listed twice on one day counts once, the later line. A track is never left out: nothing I log is matched against it. Its time is passive time like a video's, under the same daily cap, and the day's line says how many tracks counted. A file may hold either list or both; one with neither is damaged. A file with no `tracks` behaves exactly as before.
 
 **Totals (shown as Active Immersion)**
 15. The page shows hours for this week, this month and all time, in total and by type. Time logged against parts and one-offs both count, each on its own date.
@@ -151,6 +152,7 @@ I want one place that records the time I spend with a language (shows, Pimsleur 
 | 27 | With no passive file, I log a 45-minute podcast in Quick log with Passive ticked, having logged 18 min myself | Active Immersion still shows 18 min. Passive Immersion appears with 45 min this week. History lists the podcast as Podcast, marked Passive. |
 | 28 | I log 50 min against Episode 1 of a show with Passive ticked | The episode stays unticked and the show still reads "not started", with "50 min passive" beside it. My hours do not change. |
 | 29 | I edit the podcast from example 27 and untick Passive | Its 45 min move into Active Immersion and out of Passive Immersion. |
+| 30 | The passive file lists one video today, 40 min, and two tracks, 3 and 6 min | Passive Immersion shows 49 min today: 1 video, 2 tracks. My hours do not change. |
 
 ## 5. Not doing
 - No posting to X or anywhere else. No accounts, no passwords, no keys.
@@ -234,6 +236,8 @@ I want one place that records the time I spend with a language (shows, Pimsleur 
 | Passive days from the file are listed under their own total, not in History | History is what I typed and can edit, so passive entries I typed are there, marked. |
 | A damaged passive file hides the passive total and nothing else | Same rule as the card numbers file. |
 | The summary's `passive` key is new and its `format` stays 1 | Nothing that reads the summary today breaks. |
+| Music tracks sit in their own `tracks` list and the file's `format` stays 1 (29 December 2026) | An older Logbook ignores the list and reads the videos as before, so the file can be written before the upgrade. A track's id is its writer's, not a YouTube id, so the two never share a list. |
+| A track is never matched against what I logged | A track has no link to match by. If I log the same listening by hand, it is counted twice; that is in Known gaps. |
 | Weekly draft reaches me Sunday 6pm local time; the approved post goes out Monday 9am US Eastern | The week closes Sunday; Monday morning is a reasonable first slot. Revisit after two months of X analytics. |
 
 ## 9. Open questions
@@ -249,6 +253,7 @@ I want one place that records the time I spend with a language (shows, Pimsleur 
 - [x] **Stage 6:** Version 0.5.0. Shows, courses and books as checklists; Log and Done on each part; older logs brought forward; languages added in Settings; shows from TMDB, audiobooks from Audible, podcast links.
 - [x] **Stage 7:** Version 0.6.0. Passive immersion read from a file, totalled apart from logged hours, with videos I logged myself left out.
 - [x] **Stage 8:** Version 0.7.0. Films found by title in Quick log and in Find show or film. Film as a type. A Passive tick box for time logged by hand.
+- [x] **Stage 9:** Version 0.8.0. Music tracks in the passive file, counted beside its videos.
 - [ ] **Later:** charts; Netflix history import; logging from my phone; Trailblazer adds an entry suggestion for each episode it builds.
 
 ## 11. How to check it works
@@ -270,6 +275,7 @@ I want one place that records the time I spend with a language (shows, Pimsleur 
 
 ## 13. Log
 - 2026-12-25: 0.7.1. Quit closes the tab, at the owner's wish; one line in the page. 52 tests passing. Not tried in Chrome.
+- 2026-12-29: 0.8.0 built. The passive file may carry a `tracks` list of music plays (rule 14m, example 30); each day's line has a Tracks count; the file's `format` stays 1 and a file without tracks reads as before. 55 tests pass (3 new). Tried on a spare port against a copy of the real data folder with made-up tracks added to the copy; not tried with a file written from a real music library.
 - 2026-12-24: Passive tick box added to 0.7.0, in Quick log and on each part. Passive entries keep their type, sit in History marked Passive, and count under Passive Immersion with the file's time; hours, streak, milestones and the summary's entry lists are counted from active time only. Passive time against a part never ticks it. 52 tests pass (4 new, examples 27 to 29). Tried in a trial copy with an empty data folder: a passive one-off, a passive 50 min against an episode, and unticking Passive on an entry. Not yet run on my real log.
 - 2026-12-23: 0.7.0 built. Films are found on TMDB by title, in Quick log (Look up) and in Find show or film; before this only series were asked for, so a film's title was refused. 48 tests pass. Run against TMDB itself from a trial copy with an empty data folder: one Spanish film filled in at 110 minutes in both places, and a series search listed its films after its series. Film added as a type the same day; a found film was saved as a one-off and as an item in the trial copy. Not tried: any of it on my real log.
 - 2026-12-23: 0.6.0 built. Passive immersion is read from `passive_immersion-<language>.json` and shown in its own Passive Immersion section, with the old Totals section renamed Active Immersion; a video whose link I logged is left out; nothing passive reaches my hours, streak or milestones. 47 tests pass (8 new, examples 23 to 26). The Totals section was checked in a headless browser on made-up data. Not yet run by me, and no real passive file has been written yet, so the numbers have only been seen with invented videos.

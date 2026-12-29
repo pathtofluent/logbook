@@ -501,7 +501,7 @@ def test_passive_time_is_totalled_apart_from_my_hours():
         t = x["passive"]["totals"]
         assert (t["week"], t["last_week"], t["month"], t["all"]) == (95, 60, 155, 245)      # tomorrow's line is ignored
         assert t["latest"] == "2026-11-26" and t["left_out"] == 0
-        assert x["passive"]["days"][0] == {"date": "2026-11-26", "minutes": 65, "videos": 2, "logged": 0, "left_out": 0}
+        assert x["passive"]["days"][0] == {"date": "2026-11-26", "minutes": 65, "videos": 2, "tracks": 0, "logged": 0, "left_out": 0}
         assert x["totals"]["all"]["minutes"] == 18 and x["totals"]["streak"] == 1 and x["totals"]["entries"] == 1
         assert x["progress"]["minutes_to_go"] == 600 - 18 and x["milestones"] == []
         assert all(e["kind"] != "passive" for e in x["history"])
@@ -529,8 +529,8 @@ def test_a_video_i_logged_myself_is_left_out_of_passive_time():
         do(s, lambda l: lb.part_log(l, i, pid, {"minutes": 9, "note": "saw https://www.youtube.com/watch?v=ddddddddddd."}, TODAY))
         x = st(s)["passive"]
         assert x["totals"]["all"] == 37 and x["totals"]["left_out"] == 3
-        assert x["days"] == [{"date": "2026-11-26", "minutes": 25, "videos": 1, "logged": 0, "left_out": 1},
-                             {"date": "2026-11-25", "minutes": 12, "videos": 1, "logged": 0, "left_out": 2}]
+        assert x["days"] == [{"date": "2026-11-26", "minutes": 25, "videos": 1, "tracks": 0, "logged": 0, "left_out": 1},
+                             {"date": "2026-11-25", "minutes": 12, "videos": 1, "tracks": 0, "logged": 0, "left_out": 2}]
         o = [e for e in st(s)["history"] if e["kind"] == "oneoff"][0]
         do(s, lambda l: lb.oneoff_delete(l, o["id"]))                                    # un-log it and it is passive again
         assert st(s)["passive"]["totals"]["all"] == 77
@@ -547,12 +547,55 @@ def test_passive_lines_twice_capped_and_without_an_id():
         assert days[1]["minutes"] == 1440                               # a day never holds more than 24 hours
 
 
+def trk(date, minutes, tid="", title="", plays=1):
+    return {"date": date, "id": tid, "title": title, "album": "An album", "artist": "Someone", "plays": plays, "minutes": minutes}
+
+
+def test_music_tracks_count_beside_videos():
+    with tempfile.TemporaryDirectory() as d:
+        s = settings(d)
+        quick(s, minutes=18)
+        write_passive(d, [vid("2026-11-26", 40, "aaaaaaaaaaa")],
+                      tracks=[trk("2026-11-26", 3, "A1B2C3D4E5F60718"), trk("2026-11-26", 6, "0011223344556677", plays=2),
+                              trk("2026-11-25", 4, "A1B2C3D4E5F60718"), trk("2026-11-27", 9, "FFFFFFFFFFFFFFFF")])
+        x = st(s)
+        assert x["passive"]["days"] == [
+            {"date": "2026-11-26", "minutes": 49, "videos": 1, "tracks": 2, "logged": 0, "left_out": 0},
+            {"date": "2026-11-25", "minutes": 4, "videos": 0, "tracks": 1, "logged": 0, "left_out": 0}]   # tomorrow's is ignored
+        assert x["passive"]["totals"]["all"] == 53 and x["totals"]["all"]["minutes"] == 18 and x["milestones"] == []
+        text = open(lb.summary_path(d, "es"), encoding="utf-8").read()
+        assert json.loads(text)["passive"]["all_time"]["minutes"] == 53
+        assert "A1B2C3D4E5F60718" not in text and "An album" not in text
+
+
+def test_a_file_with_tracks_only_and_a_track_listed_twice():
+    with tempfile.TemporaryDirectory() as d:
+        s = settings(d)
+        lb.write_json(lb.passive_path(d, "es"), {"format": 1, "language": "es", "tracks": [
+            trk("2026-11-26", 3, "A1B2C3D4E5F60718"), trk("2026-11-26", 9, "A1B2C3D4E5F60718", plays=3),   # later line wins
+            trk("2026-11-26", 2), trk("2026-11-26", 2)]})                                                  # no id: both count
+        quick(s, link="https://www.youtube.com/watch?v=A1B2C3D4E5F")                 # a link never takes a track out
+        days = st(s)["passive"]["days"]
+        assert days == [{"date": "2026-11-26", "minutes": 13, "videos": 0, "tracks": 3, "logged": 0, "left_out": 0}]
+
+
+def test_a_track_id_that_looks_like_a_video_id_is_still_a_track():
+    with tempfile.TemporaryDirectory() as d:
+        s = settings(d)
+        write_passive(d, [vid("2026-11-26", 40, "aaaaaaaaaaa")], tracks=[trk("2026-11-26", 5, "aaaaaaaaaaa")])
+        assert st(s)["passive"]["days"][0]["minutes"] == 45                          # same id, different kinds: both count
+        quick(s, link="https://youtu.be/aaaaaaaaaaa")
+        d0 = st(s)["passive"]["days"][0]
+        assert (d0["minutes"], d0["videos"], d0["tracks"], d0["left_out"]) == (5, 0, 1, 1)
+
+
 def test_a_damaged_passive_file_never_breaks_the_log():
     with tempfile.TemporaryDirectory() as d:
         s = settings(d)
         quick(s, minutes=18)
         for bad in ("{ broken", json.dumps({"videos": [vid("2026-11-26", 0, "aaaaaaaaaaa")]}),
-                    json.dumps({"videos": [vid("26 Nov", 5)]}), json.dumps({"language": "fr", "videos": []}), "[]"):
+                    json.dumps({"videos": [vid("26 Nov", 5)]}), json.dumps({"language": "fr", "videos": []}), json.dumps({"format": 1, "language": "es"}),
+                    json.dumps({"videos": [], "tracks": [trk("2026-11-26", 0, "A1")]}), json.dumps({"videos": [], "tracks": "x"}), "[]"):
             open(lb.passive_path(d, "es"), "w").write(bad)
             x = st(s)
             assert "can't be read" in x["passive"]["note"] and x["passive"]["totals"] is None, bad
@@ -599,7 +642,7 @@ def test_a_one_off_logged_as_passive_stays_out_of_my_hours():
         assert x["progress"]["minutes_to_go"] == 600 - 18
         t = x["passive"]["totals"]
         assert (t["week"], t["last_week"], t["month"], t["all"], t["left_out"]) == (45, 30, 75, 75, 0)
-        assert x["passive"]["days"][0] == {"date": "2026-11-26", "minutes": 45, "videos": 0, "logged": 1, "left_out": 0}
+        assert x["passive"]["days"][0] == {"date": "2026-11-26", "minutes": 45, "videos": 0, "tracks": 0, "logged": 1, "left_out": 0}
         h = x["history"]                                                                 # still listed, with its real type
         assert len(h) == 3 and [e["passive"] for e in h] == [True, False, True] and h[0]["type"] == "podcast"
         sm = json.load(open(lb.summary_path(d, "es")))
@@ -655,10 +698,10 @@ def test_typed_passive_time_and_the_file_are_totalled_together():
         write_passive(d, [vid("2026-11-26", 40, "aaaaaaaaaaa"), vid("2026-11-26", 25, "bbbbbbbbbbb")])
         quick(s, "Netflix in the background", "show", 30, passive=True)
         x = st(s)["passive"]
-        assert x["days"] == [{"date": "2026-11-26", "minutes": 95, "videos": 2, "logged": 1, "left_out": 0}]
+        assert x["days"] == [{"date": "2026-11-26", "minutes": 95, "videos": 2, "tracks": 0, "logged": 1, "left_out": 0}]
         quick(s, "A video", "other", 35, passive=True, link="https://youtu.be/aaaaaaaaaaa")   # the same video, typed: counted once, as typed
         x = st(s)["passive"]
-        assert x["days"] == [{"date": "2026-11-26", "minutes": 90, "videos": 1, "logged": 2, "left_out": 1}]
+        assert x["days"] == [{"date": "2026-11-26", "minutes": 90, "videos": 1, "tracks": 0, "logged": 2, "left_out": 1}]
         open(lb.passive_path(d, "es"), "w").write("{nope")                               # a damaged file hides the file's time only
         x = st(s)["passive"]
         assert "can't be read" in x["note"] and x["totals"]["all"] == 65 and x["days"][0]["videos"] == 0

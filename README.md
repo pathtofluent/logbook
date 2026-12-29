@@ -60,14 +60,19 @@ Time with a video on in the background is worth counting, but it is not the same
 **From a file.** Put a file called `passive_immersion-es.json` (one per language) in your data folder:
 
 ```
-{"format": 1, "language": "es", "videos": [
+{"format": 1, "language": "es",
+ "videos": [
   {"date": "2026-12-23", "id": "abcdefghijk", "title": "Any title", "minutes": 42}
-]}
+ ],
+ "tracks": [
+  {"date": "2026-12-23", "id": "A1B2C3D4E5F60718", "title": "Any track", "album": "Its album", "artist": "Its artist", "plays": 2, "minutes": 6}
+ ]}
 ```
 
 - `date` is the day it played, `minutes` a whole number from 1 to 1,440, `id` the YouTube video id (leave it empty for anything else). `title` is for your own reading; Logbook does not show it.
+- `tracks` is optional and holds music you played (from 0.8.0). `id` is anything that tells one track from another, such as your music app's own id for it; `minutes` is the total played that day. `album`, `artist` and `plays` are for your own reading. A track listed twice on one day counts once. A track is never left out: if you also log that listening by hand, it is counted twice.
 - Logbook only reads this file. It does not look at your watch history and does not sign in to anything; how the file gets written is up to you.
-- A "Passive Immersion" section appears under "Active Immersion", with a line per day. It is not added to your hours and does not count toward your streak or milestones.
+- A "Passive Immersion" section appears under "Active Immersion", with a line per day saying how many videos and tracks counted. It is not added to your hours and does not count toward your streak or milestones.
 - A video you logged yourself is left out: paste its YouTube link in Quick log, on the show or course, or in the note when you log time against an episode. The file's line no longer counts, and the time is whatever you logged: active, or passive if you ticked Passive.
 - Lines dated in the future are ignored. A video listed twice on one day counts once. If the file is damaged, Logbook says so and carries on.
 

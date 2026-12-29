@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.parse
 from urllib.parse import urlparse, parse_qs, urlencode
 
-APP, VERSION = "PathToFluent Logbook", "0.7.1"
+APP, VERSION = "PathToFluent Logbook", "0.8.0"
 FORMAT = 2
 TOKEN = secrets.token_urlsafe(16)
 TYPES = ["show", "film", "course", "book", "podcast", "reading", "conversation", "other"]
@@ -31,7 +31,7 @@ DEFAULT_LANGUAGES = [{"code": "es", "name": "Spanish"}]
 DEFAULT_SETTINGS = {"folder": "", "languages": DEFAULT_LANGUAGES, "current": "", "week_start": 0,
                     "lookups": True, "tmdb_key": "", "stats_folder": ""}
 STATS_FILE = "waypoint_stats.json"      # written by PathToFluent Waypoint; Logbook only reads it
-PASSIVE_FILE = "passive_immersion-%s.json"      # written by whatever reads your watch history; Logbook only reads it
+PASSIVE_FILE = "passive_immersion-%s.json"      # written by whatever reads your watch history and music plays; Logbook only reads it
 LOCK = threading.Lock()
 
 
@@ -712,7 +712,8 @@ def logged_videos(log):
 
 
 def read_passive(path, lang):
-    """The videos in the passive immersion file, as checked rows. Missing file -> None."""
+    """The videos and music tracks in the passive immersion file, as checked rows. Missing file -> None.
+    Either list may be absent, but not both. A track's id is whatever its writer uses to tell tracks apart."""
     if not os.path.isfile(path):
         return None
     try:
@@ -720,22 +721,30 @@ def read_passive(path, lang):
             data = json.load(f)
         if data.get("language", lang) != lang:
             raise ValueError
+        if "videos" not in data and "tracks" not in data:
+            raise KeyError
         out = []
-        for v in data["videos"]:
-            datetime.date.fromisoformat(v["date"])
-            if not is_minutes(v["minutes"]) or not 1 <= v["minutes"] <= MAX_MINUTES:
-                raise ValueError
-            vid = str(v.get("id") or "")
-            out.append({"date": v["date"], "minutes": v["minutes"], "id": vid if YT_ID.match(vid) else ""})
+        for kind, lines in (("video", data.get("videos", [])), ("track", data.get("tracks", []))):
+            if not isinstance(lines, list):
+                raise TypeError
+            for v in lines:
+                datetime.date.fromisoformat(v["date"])
+                if not is_minutes(v["minutes"]) or not 1 <= v["minutes"] <= MAX_MINUTES:
+                    raise ValueError
+                vid = str(v.get("id") or "").strip()
+                if kind == "video" and not YT_ID.match(vid):
+                    vid = ""
+                out.append({"date": v["date"], "minutes": v["minutes"], "id": vid, "kind": kind})
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         raise ValueError("The passive immersion file can't be read. Logbook is showing the time you logged only.")
     return out
 
 
 def passive_days(videos, logged, today, typed=()):
-    """One line per day, newest first: the minutes that count, how many videos they came from, how many
-    entries I logged as passive myself, and how many videos were left out because I logged them. A video
-    listed twice on one day counts once, the later line. None when there is no file and nothing typed."""
+    """One line per day, newest first: the minutes that count, how many videos and how many music tracks they
+    came from, how many entries I logged as passive myself, and how many videos were left out because I logged
+    them. A video or a track listed twice on one day counts once, the later line. A track is never left out.
+    None when there is no file and nothing typed."""
     if videos is None and not typed:
         return None
     rows_, n = {}, 0
@@ -743,16 +752,19 @@ def passive_days(videos, logged, today, typed=()):
         if v["date"] > today.isoformat():
             continue
         n += 1
-        rows_[(v["date"], v["id"] or n)] = v
+        rows_[(v["date"], v.get("kind", "video"), v["id"] or n)] = v
+    blank = lambda date: {"date": date, "minutes": 0, "videos": 0, "tracks": 0, "logged": 0, "left_out": 0}
     days = {}
     for v in rows_.values():
-        d = days.setdefault(v["date"], {"date": v["date"], "minutes": 0, "videos": 0, "logged": 0, "left_out": 0})
-        if v["id"] and v["id"] in logged:
+        d = days.setdefault(v["date"], blank(v["date"]))
+        if v.get("kind") == "track":
+            d["minutes"], d["tracks"] = min(d["minutes"] + v["minutes"], MAX_MINUTES), d["tracks"] + 1
+        elif v["id"] and v["id"] in logged:
             d["left_out"] += 1
         else:
             d["minutes"], d["videos"] = min(d["minutes"] + v["minutes"], MAX_MINUTES), d["videos"] + 1
     for x in typed:
-        d = days.setdefault(x["date"], {"date": x["date"], "minutes": 0, "videos": 0, "logged": 0, "left_out": 0})
+        d = days.setdefault(x["date"], blank(x["date"]))
         d["minutes"], d["logged"] = min(d["minutes"] + x["minutes"], MAX_MINUTES), d["logged"] + 1
     return sorted(days.values(), key=lambda d: d["date"], reverse=True)
 
@@ -1818,13 +1830,13 @@ function tiles(){const t=S.totals,box=$("#tiles");box.replaceChildren();
 function passive(){const p=S.passive,t=p.totals;show("#passivebox",!!(t||p.note));show("#ptiles",!!t);show("#passivedays",!!(t&&p.days.length));
   if(!t){$("#passivehint").textContent=p.note;return}
   const n=(v,w)=>v+" "+w+(v==1?"":"s");
-  $("#passivehint").textContent="Listening in the background: from your watch history, and anything you logged with Passive ticked. Kept apart from Active Immersion: not in your hours, your streak or your milestones."+(t.left_out?" "+n(t.left_out,"video")+" left out because you logged "+(t.left_out==1?"it":"them")+" yourself.":"")+(p.note?" "+p.note:"");
+  $("#passivehint").textContent="Listening in the background: from your watch history, your music plays, and anything you logged with Passive ticked. Kept apart from Active Immersion: not in your hours, your streak or your milestones."+(t.left_out?" "+n(t.left_out,"video")+" left out because you logged "+(t.left_out==1?"it":"them")+" yourself.":"")+(p.note?" "+p.note:"");
   const box=$("#ptiles");box.replaceChildren();
   [["This week",t.week,"Last week "+dur(t.last_week)],["This month",t.month,""],["All time",t.all,n(p.days.filter(d=>d.minutes).length,"day")],
    ["Latest day",p.days.length?p.days[0].minutes:0,t.latest?nice(t.latest):"Nothing yet"]].forEach(([name,v,sub])=>{
     const d=el("div","tile");d.append(el("small",null,name),el("b",null,dur(v)),el("div","parts",sub));box.append(d)});
-  const tb=el("table"),head=el("tr");["Date","Videos","Logged by you","Left out","Time"].forEach(h=>head.append(el("th",null,h)));tb.append(head);
-  p.days.forEach(d=>{const tr=el("tr");[nice(d.date),d.videos||"",d.logged||"",d.left_out||"",dur(d.minutes)].forEach(c=>tr.append(el("td",null,c)));tb.append(tr)});
+  const tb=el("table"),head=el("tr");["Date","Videos","Tracks","Logged by you","Left out","Time"].forEach(h=>head.append(el("th",null,h)));tb.append(head);
+  p.days.forEach(d=>{const tr=el("tr");[nice(d.date),d.videos||"",d.tracks||"",d.logged||"",d.left_out||"",dur(d.minutes)].forEach(c=>tr.append(el("td",null,c)));tb.append(tr)});
   $("#pdays").replaceChildren(tb)}
 function cards(){const box=$("#items"),fin=S.items.filter(i=>i.finished),live=S.items.filter(i=>!i.finished);box.replaceChildren();
   show("#showdonerow",fin.length>0);$("#showdonetext").textContent="Show finished ("+fin.length+")";
